@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#141521">
+  <title>Agentic Studio</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <aside class="sidebar" id="app-sidebar">
+    <a class="brand" href="/" aria-label="Agentic Studio home"><span class="brand-mark" data-icon="layers"></span><span>Agentic<span class="brand-accent">Studio</span><small>ENGINEERING CONSOLE</small></span></a>
+    <button type="button" class="sidebar-toggle subtle" id="sidebar-toggle" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="sidebar-nav"><span id="sidebar-toggle-icon" data-icon="panel-close"></span></button>
+    <div class="nav-caption">WORKSPACE</div>
+    <nav id="sidebar-nav" aria-label="Workspace">
+      <button type="button" class="nav selected" data-view="studio"><span data-icon="home"></span><span class="nav-label">Home</span></button>
+      <button type="button" class="nav" data-view="history"><span data-icon="projects"></span><span class="nav-label">Projects</span></button>
+      <button type="button" class="nav" data-view="session"><span data-icon="cpu"></span><span class="nav-label">Active Session</span></button>
+      <button type="button" class="nav" data-view="library"><span data-icon="terminal"></span><span class="nav-label">Prompt library</span></button>
+    </nav>
+    <div class="sidebar-bottom">
+      <button type="button" class="nav" data-view="settings"><span data-icon="settings"></span><span class="nav-label">Settings</span></button>
+      <div class="workspace"><span class="workspace-icon" data-icon="code"></span><span><strong>Local workspace</strong><small>Personal environment</small></span></div>
+    </div>
+  </aside>
+  <div class="shell">
+    <header class="topbar"><div class="breadcrumb"><span data-icon="layers"></span> Workspace <span class="slash">/</span> <strong id="crumb">Home</strong></div><div class="connection"><i></i><span id="connection">Connecting</span></div></header>
+    <main>
+      <section id="studio" class="view">
+        <div class="intro"><div class="eyebrow"><span data-icon="spark"></span> BUILD WORKSPACE</div><h1>Engineering studio</h1><p>Turn a product brief into a tested, downloadable web app.</p></div>
+        <div class="studio-grid">
+          <div class="left-column">
+            <section class="panel composer" aria-labelledby="request-title">
+              <div class="panel-heading"><span class="square blue" data-icon="terminal"></span><div><h2 id="request-title">New build</h2><p>Describe what you want to ship.</p></div><button class="subtle example" id="example"><span data-icon="spark"></span> Use example</button></div>
+              <form id="request">
+                <label class="sr-only" for="brief">Product brief</label><textarea id="brief" required maxlength="12000" placeholder="Build a project tracker for a small design team…"></textarea>
+                <div id="repository-field" hidden><label for="repository">Public GitHub repository</label><input id="repository" type="url" placeholder="https://github.com/owner/repository"></div>
+                <div id="attachments"></div>
+                <div class="input-bar"><div class="sources"><button type="button" class="subtle" id="upload"><span data-icon="clip"></span> Files</button><button type="button" class="subtle" id="image"><span data-icon="image"></span> Screenshot</button><button type="button" class="subtle" id="repo" aria-expanded="false"><span data-icon="git"></span> Repository</button></div><label class="sr-only" for="mode">Quality mode</label><select id="mode"><option value="professional">Professional</option><option value="fast">Fast</option><option value="premium">Premium</option><option value="plan">Planning only</option></select></div>
+                <input type="file" id="files" multiple hidden accept=".txt,.md,.json,.csv,.tsv,.html,.css,.js,.ts,.jsx,.tsx,.py,.sql,.yaml,.yml,.png,.jpeg,.jpg,.webp">
+                <input type="file" id="screenshots" multiple hidden accept="image/png,image/jpeg,image/webp">
+                <div class="composer-footer"><span id="run-hint"><span data-icon="cpu"></span> <span id="engine-label">Built-in generator</span></span><button class="primary" type="submit" id="start"><span data-icon="play"></span> Start run</button><button class="subtle" type="button" id="cancel" hidden>Cancel run</button></div>
+                <p id="form-error" class="error" role="alert" hidden></p>
+              </form>
+            </section>
+            <section class="panel pipeline" id="execution-pipeline" aria-labelledby="pipeline-title" tabindex="-1">
+              <div class="panel-heading"><span class="square violet" data-icon="flow"></span><div><h2 id="pipeline-title">Execution pipeline</h2><p id="pipeline-caption">Follow the engineering stages of your run.</p></div><span class="badge" id="run-status">Ready</span></div>
+              <ol id="stages" class="stages"></ol>
+            </section>
+          </div>
+          <div class="right-column">
+            <section class="panel telemetry"><div class="panel-heading"><span class="square green" data-icon="activity"></span><div><h2>Run overview</h2><p id="run-id">No active run</p></div></div><dl class="metrics"><div><dt>Stages completed</dt><dd id="metric-stages">0 <small>/ 7</small></dd></div><div><dt>Model tokens</dt><dd id="metric-tokens">0</dd></div><div><dt>Quality mode</dt><dd id="metric-mode">Professional</dd></div><div><dt>Runtime</dt><dd>Static sandbox</dd></div></dl></section>
+            <section class="panel activity"><div class="panel-heading"><span class="square blue" data-icon="list"></span><div><h2>Activity log</h2><p>Events from the current run</p></div></div><div id="events" class="events" role="log" aria-live="polite"><div class="empty-log"><span data-icon="terminal"></span><p>Run events will appear here.</p></div></div></section>
+            <section class="panel delivery"><div class="panel-heading"><span class="square amber" data-icon="box"></span><div><h2>Deliverables</h2><p id="delivery-state">Available after validation</p></div></div><div class="delivery-actions"><button type="button" id="preview" disabled><span data-icon="eye"></span>Live preview</button><button type="button" id="source" disabled><span data-icon="code"></span>Source code</button><button type="button" id="archive" disabled><span data-icon="download"></span>Download ZIP</button><button type="button" id="release" disabled><span data-icon="git"></span>GitHub &amp; deploy</button></div></section>
+          </div>
+        </div>
+      </section>
+      <section id="history" class="view" hidden><div class="intro"><h1>Projects</h1><p>Open a previous build and inspect its results.</p></div><div class="panel collection" id="history-list"></div></section>
+      <section id="library" class="view" hidden><div class="intro"><h1>Prompt library</h1><p>Browse the master brief and the specialist prompts.</p></div><div class="panel collection" id="prompt-list"></div></section>
+      <section id="settings" class="view" hidden><div class="intro"><h1>Settings</h1><p>Inspect model routing and the local execution environment.</p></div><div class="panel collection settings" id="settings-body"></div></section>
+    </main>
+  </div>
+  <dialog id="dialog"><div class="dialog-heading"><h2 id="dialog-title"></h2><button class="subtle" id="close" aria-label="Close dialog"><span data-icon="close"></span></button></div><div id="dialog-body"></div></dialog>
+</body></html>
