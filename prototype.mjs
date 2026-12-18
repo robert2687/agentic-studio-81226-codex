@@ -1,11 +1,13 @@
-function tracker(root, store) {
+import { randomUUID } from 'node:crypto';
+
+function tracker(root, store, storageKey) {
   const form = root.querySelector('form');
   const input = form.elements.namedItem('item');
   const list = root.querySelector('ul');
   const counter = root.querySelector('output');
   let entries = [...list.children].map(item => ({text:item.querySelector('span').textContent,done:false}));
   try {
-    const saved = JSON.parse(store?.getItem('studio-items') ?? 'null');
+    const saved = JSON.parse(store?.getItem(storageKey) ?? 'null');
     if (Array.isArray(saved) && saved.every(item => typeof item?.text === 'string' && typeof item.done === 'boolean')) entries = saved;
   } catch {}
   const filters = [...root.querySelectorAll('[data-filter]')];
@@ -34,7 +36,7 @@ function tracker(root, store) {
     });
   }
   function save() {
-    try { store?.setItem('studio-items',JSON.stringify(entries)); } catch {}
+    try { store?.setItem(storageKey,JSON.stringify(entries)); } catch {}
     render();
   }
   filters.forEach(button => button.addEventListener('click',() => {
@@ -58,7 +60,42 @@ export function calculate(a, operator, b) {
   if (!Number.isFinite(a) || !Number.isFinite(b)) return 'Enter two numbers.';
   const operations = {'+':()=>a+b,'−':()=>a-b,'×':()=>a*b,'÷':()=>b===0?NaN:a/b};
   const answer = operations[operator]?.();
-  return Number.isFinite(answer) ? String(Number(answer.toPrecision(12))) : 'Undefined result';
+  return formatNumber(answer);
+}
+
+function formatNumber(value) {
+  if (!Number.isFinite(value)) return 'Undefined result';
+  if (Number.isInteger(value)) return String(value);
+  // Remove short decimal rounding artifacts such as 0.30000000000000004.
+  const rounded = Number(value.toPrecision(15));
+  const original = String(value);
+  const simplified = String(rounded);
+  return simplified.length + 3 <= original.length &&
+    Math.abs(value - rounded) <= Math.abs(value) * Number.EPSILON
+    ? simplified : original;
+}
+
+const lengthUnits = {
+  mm: {name:'Millimeters',meters:0.001},
+  cm: {name:'Centimeters',meters:0.01},
+  m: {name:'Meters',meters:1},
+  km: {name:'Kilometers',meters:1000},
+  in: {name:'Inches',meters:0.0254},
+  ft: {name:'Feet',meters:0.3048},
+  yd: {name:'Yards',meters:0.9144},
+  mi: {name:'Miles',meters:1609.344}
+};
+
+function converter(root, units, format) {
+  const form = root.querySelector('form');
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const fields = form.elements;
+    const value = fields.namedItem('amount').valueAsNumber;
+    const from = units[fields.namedItem('from').value];
+    const to = units[fields.namedItem('to').value];
+    root.querySelector('output').value = format(value * (from.meters / to.meters));
+  });
 }
 
 function calculator(root, operation) {
@@ -81,16 +118,34 @@ form button,.button{background:var(--accent);border:1px solid var(--accent);colo
 .button{display:inline-block;text-decoration:none;padding:8px 15px;border-radius:8px}output{display:block;color:#554c67;margin:18px 0 9px}ul{padding:0;list-style:none}li{display:flex;gap:9px;align-items:center;margin-top:6px;border-bottom:1px solid #eceaf2;padding:6px 0}li span{flex:1;overflow-wrap:anywhere}.complete{text-decoration:line-through;color:#60586e}.filters{display:flex;gap:6px;flex-wrap:wrap}*{scroll-margin-top:12px}
 `;
 
-export function buildPrototype(spec, color) {
+export function updateTrackerStorage(files, projectId) {
+  const legacyScript = files?.['app.js'];
+  if (!legacyScript?.includes("store?.getItem('studio-items')")) return files;
+  const key = JSON.stringify('studio-items:' + projectId);
+  return {...files, 'app.js':legacyScript
+    .replace("store?.getItem('studio-items')", () => 'store?.getItem('+key+')')
+    .replace("store?.setItem('studio-items',", () => 'store?.setItem('+key+',')};
+}
+
+export function buildPrototype(spec, color, projectId = randomUUID()) {
   const name=html(spec.title);
   const label=html(spec.label);
   const sections=(spec.sections.length?spec.sections:['Overview','Features','Get started']).map((item,i)=>'<section id="section-'+i+'"><h2>'+html(item)+'</h2>'+ (spec.items[i]?'<p>'+html(spec.items[i])+'</p>':'')+'</section>').join('');
+  const options = selected => Object.entries(lengthUnits).map(([id,unit]) =>
+    '<option value="'+id+'"'+(id===selected?' selected':'')+'>'+unit.name+'</option>'
+  ).join('');
   const body={
     landing:'<a class="button" href="#section-0">Explore '+name+'</a>'+sections,
     tracker:'<div class="workspace"><form><label>'+label+' name<input name="item" required maxlength="120" placeholder="Add '+label.toLowerCase()+'"></label><button>Add '+label.toLowerCase()+'</button></form><output aria-live="polite"></output><div class="filters"><button data-filter="all" aria-pressed="true">All</button><button data-filter="open" aria-pressed="false">Open</button><button data-filter="done" aria-pressed="false">Complete</button></div><ul>'+spec.items.map(item=>'<li><span>'+html(item)+'</span></li>').join('')+'</ul></div>',
+    converter:'<div class="workspace"><form><label>Amount<input required type="number" step="any" name="amount"></label><label>From<select name="from">'+options('m')+'</select></label><label>To<select name="to">'+options('ft')+'</select></label><button>Convert</button></form><output aria-live="polite">Enter an amount to begin.</output></div>',
     calculator:'<div class="workspace"><form><label>First value<input required type="number" step="any" name="first"></label><label>Operation<select name="operator"><option>+</option><option>−</option><option>×</option><option>÷</option></select></label><label>Second value<input required type="number" step="any" name="second"></label><button>Calculate</button></form><output aria-live="polite">Enter two values to begin.</output></div>'
   }[spec.kind];
-  const logic=spec.kind==='tracker'?tracker+'\nlet store; try { store=localStorage; } catch {} tracker(document,store);':spec.kind==='calculator'?calculate.toString()+'\n'+calculator+'\ncalculator(document,calculate);':'';
+  const scripts = {
+    tracker: tracker + '\nlet store; try { store=localStorage; } catch {} tracker(document,store,'+JSON.stringify('studio-items:'+projectId)+');',
+    calculator: formatNumber + '\n' + calculate + '\n' + calculator + '\ncalculator(document,calculate);',
+    converter: formatNumber + '\n' + converter + '\nconverter(document,'+JSON.stringify(lengthUnits)+',formatNumber);'
+  };
+  const logic = scripts[spec.kind];
   return {'index.html':'<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'self\'; script-src \'self\'; base-uri \'none\'; form-action \'none\'"><title>'+name+'</title><link rel="stylesheet" href="style.css"></head><body><header>'+name+'</header><main><h1>'+name+'</h1><p>'+html(spec.summary)+'</p>'+body+'</main>'+(logic?'<script defer src="app.js"></script>':'')+'</body></html>','style.css':':root{--accent:'+color+'}\n'+css,...(logic?{'app.js':logic}:{})};
 }
 

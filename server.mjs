@@ -2,7 +2,7 @@ import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { execute, normalize, promptNames, readPrompt, routing, stages, zipFiles } from './engine.mjs';
-import { renderPreview } from './prototype.mjs';
+import { renderPreview, updateTrackerStorage } from './prototype.mjs';
 
 const port=Number(process.env.PORT ?? 4173);
 const dir=new URL('.studio-data/',import.meta.url);
@@ -14,6 +14,7 @@ for(const name of (await readdir(dir)).filter(name=>/^[\da-f-]{36}\.json$/.test(
   try {
     const run=JSON.parse(await readFile(new URL(name,dir),'utf8'));
     if(run.status==='running'){run.status='interrupted';run.events.push({time:new Date().toISOString(),text:'The studio restarted during this run.'});}
+    if(run.spec?.kind==='tracker' && run.files) run.files=updateTrackerStorage(run.files,run.id);
     saved.set(run.id,run);
   } catch(error) { console.error('Could not read run',name,error.message); }
 }

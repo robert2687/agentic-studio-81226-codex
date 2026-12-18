@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Script } from 'node:vm';
-import { buildPrototype, calculate, renderPreview } from './prototype.mjs';
-import { execute, normalize, promptNames, readPrompt, stages, zipFiles } from './engine.mjs';
+import { Script, runInNewContext } from 'node:vm';
+import { buildPrototype, calculate, renderPreview, updateTrackerStorage } from './prototype.mjs';
+import { execute, hasUnsafeMarkup, normalize, promptNames, readPrompt, stages, zipFiles } from './engine.mjs';
 
 const makeRun = (brief, mode='fast') => ({...normalize({brief,mode}),status:'running',events:[],completed:[],tokens:0});
 
@@ -18,6 +18,7 @@ test('release generates ready-to-export calculator files', async () => {
   assert.equal(zipFiles(run.files).readUInt32LE(0),0x04034b50);
   assert.equal(calculate(0.1,'+',0.2),'0.3');
   assert.equal(calculate(9,'÷',0),'Undefined result');
+  assert.equal(calculate(1000000000000,'+',1),'1000000000001');
 });
 
 test('planning mode produces a spec without release assets', async () => {
@@ -59,4 +60,96 @@ test('generated markup escapes user content and rejects off-domain repositories'
 test('all 16 requested prompt files are available', async () => {
   assert.equal(promptNames.length,16);
   for(const name of promptNames) assert.match(await readPrompt(name),/^# /);
+});
+
+test('validation accepts harmless visible text and rejects disallowed markup', async () => {
+  const run=makeRun('Build a tracker. Display online = yes in the introduction.');
+  await execute(run,new AbortController().signal);
+  assert.equal(run.status,'completed');
+  assert.match(run.files['index.html'],/online = yes/);
+  assert.equal(hasUnsafeMarkup('<button title="online = yes">onclick = here</button>'),false);
+  assert.equal(hasUnsafeMarkup('<button onclick="doSomething()">Click</button>'),true);
+  assert.equal(hasUnsafeMarkup('<iframe src="about:blank">test</iframe>'),true);
+});
+
+test('generated converter converts the selected length units', async () => {
+  const run=makeRun('Build an app to convert units from meters to feet');
+  await execute(run,new AbortController().signal);
+  assert.equal(run.status,'completed');
+  assert.equal(run.spec.kind,'converter');
+  assert.match(run.files['index.html'],/name="from"/);
+
+  const fields={amount:{valueAsNumber:0.3048},from:{value:'m'},to:{value:'ft'}};
+  const form={
+    elements:{namedItem:name=>fields[name]},
+    addEventListener(type,listener){this[type]=listener;}
+  };
+  const output={};
+  runInNewContext(run.files['app.js'],{document:{querySelector:selector=>selector==='form'?form:output}});
+  form.submit({preventDefault(){}});
+  assert.equal(output.value,'1');
+  fields.amount.valueAsNumber=1;
+  fields.from.value='km';
+  fields.to.value='m';
+  form.submit({preventDefault(){}});
+  assert.equal(output.value,'1000');
+});
+
+test('unsupported conversion fails before rendering a mislabeled app', async () => {
+  const run=makeRun('Build a currency converter from USD to euros');
+  await execute(run,new AbortController().signal);
+  assert.equal(run.status,'failed');
+  assert.match(run.events.at(-1).text,/supports length units/);
+  assert.equal(run.files,undefined);
+});
+
+test('trackers on the same origin retain independent task lists', () => {
+  const storage=new Map();
+  const localStorage={getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)};
+  const spec={title:'Shared title',summary:'Tracker',kind:'tracker',label:'Task',items:[],sections:[]};
+  const first=buildPrototype(spec,'#6244dd','project-a');
+  const second=buildPrototype(spec,'#6244dd','project-b');
+
+  function open(files) {
+    const input={value:'',focus(){}};
+    const form={
+      elements:{namedItem:()=>input},
+      addEventListener(type,listener){this[type]=listener;}
+    };
+    const list={
+      children:[],
+      replaceChildren(){this.children=[];},
+      append(item){this.children.push(item);}
+    };
+    const nodes={form,ul:list,output:{}};
+    const document={
+      querySelector:selector=>nodes[selector],
+      querySelectorAll:()=>[],
+      createElement:()=>({
+        setAttribute(){},
+        addEventListener(){},
+        append(...children){this.children=children;}
+      })
+    };
+    runInNewContext(files['app.js'],{document,localStorage});
+    return {
+      add(text){input.value=text;form.submit({preventDefault(){}});},
+      tasks(){return list.children.map(item=>item.children[1].textContent);}
+    };
+  }
+  open(first).add('First project only');
+  open(second).add('Second project only');
+  assert.deepEqual(open(first).tasks(),['First project only']);
+  assert.deepEqual(open(second).tasks(),['Second project only']);
+});
+
+test('re-exporting a legacy tracker upgrades only its storage namespace', () => {
+  const files={
+    'index.html':'<h1>Old task tracker</h1>',
+    'app.js':"store?.getItem('studio-items'); store?.setItem('studio-items', 'value');"
+  };
+  assert.deepEqual(updateTrackerStorage(files,'project-a'),{
+    'index.html':files['index.html'],
+    'app.js':`store?.getItem("studio-items:project-a"); store?.setItem("studio-items:project-a", 'value');`
+  });
 });

@@ -1,6 +1,6 @@
 # Agentic Studio
 
-A local engineering console for generating and reviewing static web prototypes. The built-in generator supports a task tracker, a calculator, and a landing page. It uses the brief and attached text to shape the title, theme, labels, and example content.
+A local engineering console for generating and reviewing static web prototypes. The built-in generator supports a task tracker, a calculator, a length converter, and a landing page. It uses the brief and attached text to shape the title, theme, labels, and example content.
 
 ## Run locally
 

@@ -222,7 +222,7 @@ async function view(name) {
     }
     choices.value=route;
     choices.onchange=()=>{route=choices.value;localStorage.setItem('agentic-route',route);$('engine-label').textContent=config.routing[route].name;};
-    $('settings-body').replaceChildren(node('h2','Execution environment'),node('p','The built-in generator supports trackers, calculators, and landing pages. Configure OpenAI or Ollama on the server to use a model for planning and screenshots.'),label,choices,node('p','Runs are stored on this machine. Preview apps run in an isolated browser frame. Exported trackers can save data in their browser.'),node('p','Repository input reads the README from a public GitHub repository.'));
+    $('settings-body').replaceChildren(node('h2','Execution environment'),node('p','The built-in generator supports trackers, calculators, length converters, and landing pages. Configure OpenAI or Ollama on the server to use a model for planning and screenshots.'),label,choices,node('p','Runs are stored on this machine. Preview apps run in an isolated browser frame. Exported trackers can save data in their browser.'),node('p','Repository input reads the README from a public GitHub repository.'));
   }
 }
 navButtons.forEach(button=>button.onclick=()=>view(button.dataset.view));
