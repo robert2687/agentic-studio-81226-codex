@@ -22,7 +22,14 @@ const paths={
   eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
   download:'<path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4"/>',
   close:'<path d="m6 6 12 12M6 18 18 6"/>',
+  link:'<path d="M10 13a4 4 0 0 0 6 1l4-4a4 4 0 0 0-6-6l-2 2m2 5a4 4 0 0 0-6-1l-4 4a4 4 0 0 0 6 6l2-2"/>',
   check:'<path d="m5 12 4 4 10-10"/>'
+};
+const storage = {
+  read(key) { try { return localStorage.getItem(key); } catch { return null; } },
+  write(key,value) {
+    try { localStorage.setItem(key,value); return true; } catch { return false; }
+  }
 };
 const $=id=>document.getElementById(id);
 function icon(name){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[name]+'</svg>';}
@@ -45,17 +52,18 @@ function applySidebar(collapsed){
     else button.removeAttribute('title');
   }
 }
-applySidebar(localStorage.getItem('nav-collapsed')==='1');
+applySidebar(storage.read('nav-collapsed')==='1');
 $('sidebar-toggle').onclick=()=>{
   const collapsed=!document.body.classList.contains('nav-collapsed');
   applySidebar(collapsed);
-  localStorage.setItem('nav-collapsed',collapsed?'1':'0');
+  storage.write('nav-collapsed',collapsed?'1':'0');
 };
 
 let config,run,poll,attachments=[];
-let route=localStorage.getItem('agentic-route') ?? 'local';
+let route=storage.read('agentic-route') ?? 'local';
 const names={studio:'Home',history:'Projects',session:'Active Session',library:'Prompt library',settings:'Settings'};
 const modes={professional:'Professional',fast:'Fast',premium:'Premium',plan:'Planning only'};
+const runIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const statusText={running:'In progress',completed:'Released',planned:'Plan ready',failed:'Failed',cancelled:'Cancelled',interrupted:'Interrupted'};
 const get=(path,options)=>fetch('/api/'+path,options).then(async response=>{
   const data=await response.json();
@@ -66,6 +74,10 @@ const api=(path,data)=>get(path,{method:'POST',headers:{'Content-Type':'applicat
 function showError(message=''){
   $('form-error').textContent=message;
   $('form-error').hidden=!message;
+}
+function showRunFeedback(message=''){
+  $('run-feedback').textContent=message;
+  $('run-feedback').hidden=!message;
 }
 function showDialog(title){
   $('dialog-title').textContent=title;
@@ -104,13 +116,16 @@ function screen(){
   $('run-status').dataset.status=run?.status??'ready';
   $('pipeline-caption').textContent=run?.title??'Follow the engineering stages of your run.';
   $('run-id').textContent=run?'Run '+run.id.slice(0,8):'No active run';
+  $('copy-run').hidden=!run;
   const total=run?.mode==='plan'?2:config.stages.length;
   $('metric-stages').replaceChildren(document.createTextNode(String(run?.completed.length??0)+' '),node('small','/ '+total));
   $('metric-mode').textContent=modes[run?.mode??$('mode').value];
+  const fullStack=(run?(run.buildType??'prototype'):$('build-type').value)==='full-stack';
+  $('metric-runtime').textContent=fullStack?'Node.js + SQLite':'Static sandbox';
   $('metric-tokens').textContent=(run?.tokens??0).toLocaleString();
   const hasFiles=Boolean(run?.hasFiles);
   for(const name of ['preview','source','archive','release']) $(name).disabled=!hasFiles;
-  $('delivery-state').textContent=hasFiles?'Static prototype ready':run?.status==='planned'?'View the generated plan':'Available after validation';
+  $('delivery-state').textContent=hasFiles?(fullStack?'Runnable project ready':'Static prototype ready'):run?.status==='planned'?'View the generated plan':'Available after validation';
   if(run?.status==='planned') $('source').disabled=false;
   const log=$('events');
   const logKey=run?.id+':'+(run?.events.length??0);
@@ -139,31 +154,74 @@ async function track(id,initial){
   clearTimeout(poll);
   const marker={id};
   track.current=marker;
+  if(run?.id!==id){
+    run=undefined;
+    screen();
+    showRunFeedback('Opening run…');
+  }
   async function refresh(next){
     try {
       const update=next??await get('runs/'+id);
       if(track.current!==marker) return;
       run=update;
-      localStorage.setItem('agentic-session',id);
+      storage.write('agentic-session',id);
+      showRunFeedback();
       screen();
       if(run.status==='running') poll=setTimeout(refresh,400);
     } catch(error){
       if(track.current!==marker) return;
       if(error.status===404){
-        if(localStorage.getItem('agentic-session')===id) localStorage.removeItem('agentic-session');
+        run=undefined;
         track.current=undefined;
+        screen();
+        showRunFeedback('This run could not be found in the local workspace.');
       }else if(run?.id===id && run.status==='running'){
+        showRunFeedback('Connection lost. Trying to reconnect…');
         poll=setTimeout(refresh,1500);
       }else{
         track.current=undefined;
+        showRunFeedback(error.message);
       }
-      showError(error.message);
     }
   }
   await refresh(initial);
 }
 
-async function view(name) {
+let runHistory=[];
+function renderHistory(){
+  const query=$('history-query').value.trim().toLowerCase();
+  const status=$('history-status').value;
+  const matches=runHistory.filter(entry=>
+    (!status || entry.status===status) &&
+    (!query || entry.title.toLowerCase().includes(query) || entry.id.includes(query))
+  );
+  $('history-count').textContent=matches.length+' of '+runHistory.length+' runs';
+  const list=$('history-list');
+  if(!matches.length){
+    list.textContent=runHistory.length?'No runs match these filters.':'Start a build to populate run history.';
+    return;
+  }
+  const rows=node('div',undefined,'rows');
+  for(const entry of matches){
+    const link=node('a',undefined,'row');
+    link.href='#run/'+entry.id;
+    link.append(node('strong',entry.title),node('small',statusText[entry.status]+' · '+new Date(entry.createdAt).toLocaleString()));
+    rows.append(link);
+  }
+  list.replaceChildren(rows);
+}
+for(const [value,label] of Object.entries(statusText)){
+  const option=node('option',label);
+  option.value=value;
+  $('history-status').append(option);
+}
+$('history-query').oninput=renderHistory;
+$('history-status').onchange=renderHistory;
+
+let currentView;
+async function view(name,id,initial){
+  const navigation={};
+  currentView=navigation;
   const panelId=name==='session'?'studio':name;
   for(const panel of document.querySelectorAll('.view')) panel.hidden=panel.id!==panelId;
   navButtons.forEach(button=>{
@@ -172,34 +230,33 @@ async function view(name) {
     else button.removeAttribute('aria-current');
   });
   $('crumb').textContent=names[name];
-  if(name==='studio') window.scrollTo(0,0);
   if(name==='session'){
     $('execution-pipeline').focus({preventScroll:true});
     $('execution-pipeline').scrollIntoView({block:'start'});
-    if(!run && !track.current){
+    if(id){
+      if(id!==run?.id || initial) await track(id,initial);
+    }else if(!run && !track.current){
       try{
         const runs=await get('runs');
-        const saved=localStorage.getItem('agentic-session');
-        const latest=runs.find(entry=>entry.id===saved) ?? runs.find(entry=>entry.status==='running') ?? runs[0];
+        if(currentView!==navigation) return;
+        const saved=storage.read('agentic-session');
+        const latest=runs.find(entry=>entry.status==='running') ?? runs.find(entry=>entry.id===saved) ?? runs[0];
         if(latest && !track.current) await track(latest.id);
-      }catch(error){showError(error.message);}
+      }catch(error){if(currentView===navigation) showRunFeedback(error.message);}
     }
+  }else{
+    window.scrollTo(0,0);
   }
   if(name==='history'){
     const list=$('history-list');
+    $('history-count').textContent='';
     list.textContent='Loading runs…';
     try{
       const runs=await get('runs');
-      if(!runs.length){list.textContent='Start a build to populate run history.';return;}
-      const rows=node('div',undefined,'rows');
-      for(const entry of runs){
-        const button=node('button',undefined,'row');
-        button.append(node('strong',entry.title),node('small',statusText[entry.status]+' · '+new Date(entry.createdAt).toLocaleString()));
-        button.onclick=async()=>{await track(entry.id);await view('session');};
-        rows.append(button);
-      }
-      list.replaceChildren(rows);
-    }catch(error){list.textContent=error.message;}
+      if(currentView!==navigation) return;
+      runHistory=runs;
+      renderHistory();
+    }catch(error){if(currentView===navigation) list.textContent=error.message;}
   }
   if(name==='library' && config){
     const rows=node('div',undefined,'rows');
@@ -221,22 +278,66 @@ async function view(name) {
       choices.append(opt);
     }
     choices.value=route;
-    choices.onchange=()=>{route=choices.value;localStorage.setItem('agentic-route',route);$('engine-label').textContent=config.routing[route].name;};
-    $('settings-body').replaceChildren(node('h2','Execution environment'),node('p','The built-in generator supports trackers, calculators, length converters, and landing pages. Configure OpenAI or Ollama on the server to use a model for planning and screenshots.'),label,choices,node('p','Runs are stored on this machine. Preview apps run in an isolated browser frame. Exported trackers can save data in their browser.'),node('p','Repository input reads the README from a public GitHub repository.'));
+    choices.onchange=()=>{route=choices.value;storage.write('agentic-route',route);$('engine-label').textContent=config.routing[route].name;};
+    $('settings-body').replaceChildren(node('h2','Execution environment'),node('p','The built-in generator creates single-user records apps, trackers, calculators, length converters, and landing pages. A configured model can design custom collections and fields for full-stack builds. Configure OpenAI or Ollama on the server to use a model for planning and screenshots.'),label,choices,node('p','Runs are stored on this machine. Preview apps run in an isolated browser frame. Exported trackers can save data in their browser.'),node('p','Repository input reads the README from a public GitHub repository.'));
   }
 }
-navButtons.forEach(button=>button.onclick=()=>view(button.dataset.view));
+function locationView(){
+  if(!config) return;
+  const fragment=location.hash.slice(1);
+  if(fragment.startsWith('run/')){
+    const id=fragment.slice(4);
+    if(runIdPattern.test(id)) return view('session',id);
+    return view('studio').then(()=>showRunFeedback('This run link is invalid.'));
+  }
+  return view(Object.hasOwn(names,fragment)?fragment:'studio');
+}
+function navigate(name){
+  const fragment=name==='studio'?'':'#'+name;
+  if(location.hash===fragment) return locationView();
+  location.hash=fragment;
+}
+window.addEventListener('hashchange',locationView);
+navButtons.forEach(button=>button.onclick=()=>navigate(button.dataset.view));
+
+const draftStatus=$('draft-status');
+function saveDraft(){
+  const draft={brief:$('brief').value,repository:$('repository').value,mode:$('mode').value,buildType:$('build-type').value};
+  const saved=storage.write('agentic-draft',JSON.stringify(draft));
+  draftStatus.textContent=saved?(draft.brief || draft.repository?'Draft saved on this browser.':''):'Draft storage is unavailable in this browser.';
+}
+function setRepositoryVisible(visible){
+  $('repository-field').hidden=!visible;
+  $('repo').setAttribute('aria-expanded',String(visible));
+}
+try {
+  const draft=JSON.parse(storage.read('agentic-draft')??'null');
+  if(typeof draft?.brief==='string') $('brief').value=draft.brief.slice(0,12000);
+  if(typeof draft?.repository==='string' && draft.repository){
+    $('repository').value=draft.repository;
+    setRepositoryVisible(true);
+  }
+  if(Object.hasOwn(modes,draft?.mode)) $('mode').value=draft.mode;
+  if(['full-stack','prototype'].includes(draft?.buildType)) $('build-type').value=draft.buildType;
+  if($('brief').value || $('repository').value) draftStatus.textContent='Draft restored from this browser.';
+} catch {}
+$('brief').oninput=saveDraft;
+$('repository').oninput=saveDraft;
 $('example').onclick=()=>{
   $('brief').value='Build a project tracker for a small design team. Let teammates add items, mark work complete, and filter open and completed work.';
+  saveDraft();
   $('brief').focus();
 };
-$('mode').onchange=screen;
+$('mode').onchange=()=>{saveDraft();screen();};
+$('build-type').onchange=()=>{saveDraft();screen();};
 $('repo').onclick=()=>{
-  const field=$('repository-field');
-  field.hidden=!field.hidden;
-  $('repo').setAttribute('aria-expanded',String(!field.hidden));
-  if(!field.hidden) $('repository').focus();
-  else $('repository').value='';
+  const visible=$('repository-field').hidden;
+  setRepositoryVisible(visible);
+  if(visible) $('repository').focus();
+  else{
+    $('repository').value='';
+    saveDraft();
+  }
 };
 $('upload').onclick=()=>$('files').click();
 $('image').onclick=()=>$('screenshots').click();
@@ -281,8 +382,9 @@ $('request').onsubmit=async event=>{
   showError();
   $('start').disabled=true;
   try{
-    const initial=await api('runs',{brief:$('brief').value,mode:$('mode').value,repository:$('repository').value,attachments,route});
-    await track(initial.id,initial);
+    const initial=await api('runs',{brief:$('brief').value,mode:$('mode').value,buildType:$('build-type').value,repository:$('repository').value,attachments,route});
+    history.pushState(null,'','#run/'+initial.id);
+    await view('session',initial.id,initial);
   }catch(error){showError(error.message);}
   finally{$('start').disabled=false;}
 };
@@ -290,6 +392,22 @@ $('cancel').onclick=async()=>{
   $('cancel').disabled=true;
   try{await api('runs/'+run.id+'/cancel',{});}catch(error){showError(error.message);}
   finally{$('cancel').disabled=false;}
+};
+$('copy-run').onclick=async()=>{
+  if(!run) return;
+  const link=new URL(location.href);
+  link.hash='run/'+run.id;
+  try {
+    await navigator.clipboard.writeText(link.href);
+    showRunFeedback('Local run link copied.');
+  } catch {
+    const field=node('input');
+    field.value=link.href;
+    field.readOnly=true;
+    field.setAttribute('aria-label','Local run link');
+    showDialog('Local run link').append(field);
+    field.select();
+  }
 };
 $('preview').onclick=()=>{
   const frame=node('iframe');
@@ -318,6 +436,10 @@ $('source').onclick=async()=>{
 $('archive').onclick=()=>{window.location.assign('/api/runs/'+run.id+'/zip');};
 $('release').onclick=()=>{
   const area=showDialog('GitHub & deployment');
+  if(run.buildType==='full-stack'){
+    area.append(node('p','Download and extract the ZIP, then run npm start in the extracted folder. Open http://127.0.0.1:3000 to use the application with its SQLite database. Setup and deployment scope are documented in the project README.'));
+    return;
+  }
   area.append(node('p','Download the release ZIP and extract it. Upload the files at the root of a repository to deploy with GitHub Pages, or use those files on any static host.'));
   const link=node('a','Open GitHub Pages documentation','text-link');
   link.href='https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site';
@@ -332,8 +454,8 @@ try{
   $('engine-label').textContent=config.routing[route].name;
   $('connection').textContent='Local runtime online';
   $('start').disabled=false;
-  await view('studio');
   screen();
+  await locationView();
 }catch(error){
   $('connection').textContent='Runtime unreachable';
   showError(error.message);

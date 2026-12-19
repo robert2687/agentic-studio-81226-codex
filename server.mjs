@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { execute, normalize, promptNames, readPrompt, routing, stages, zipFiles } from './engine.mjs';
 import { renderPreview, updateTrackerStorage } from './prototype.mjs';
+import { previewFullStack } from './fullstack/generator.mjs';
 
 const port=Number(process.env.PORT ?? 4173);
 const dir=new URL('.studio-data/',import.meta.url);
@@ -87,7 +88,7 @@ http.createServer(async(req,res)=>{
         if(!action) return send(res,200,publicRun(run,true));
         if(run.status!=='completed' || !run.files) return send(res,409,{error:'Release files are unavailable.'});
         if(action==='files') return send(res,200,run.files);
-        if(action==='preview') return send(res,200,renderPreview(run.files),'text/html',{'Content-Security-Policy':"sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"});
+        if(action==='preview') return send(res,200,run.buildType==='full-stack'?previewFullStack(run.files):renderPreview(run.files),'text/html',{'Content-Security-Policy':"sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"});
         if(action==='zip') return send(res,200,zipFiles(run.files),'application/zip',{'Content-Disposition':'attachment; filename="agentic-build.zip"'});
       }
     }

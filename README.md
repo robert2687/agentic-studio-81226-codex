@@ -1,6 +1,6 @@
 # Agentic Studio
 
-A local engineering console for generating and reviewing static web prototypes. The built-in generator supports a task tracker, a calculator, a length converter, and a landing page. It uses the brief and attached text to shape the title, theme, labels, and example content.
+Agentic Studio generates runnable web projects from a brief. Select **Full-stack app** for a single-user workspace with a responsive frontend, a JSON records API, and SQLite storage. Select **Static prototype** for a tracker, calculator, length converter, or landing page.
 
 ## Run locally
 
@@ -24,11 +24,39 @@ Upload supported text and source files or provide a public GitHub repository URL
 
 Select the configured route in **Settings**. Set `OPENAI_VISION=1` or `OLLAMA_VISION=1` when the selected model accepts images. When using a model route, the brief and relevant context are sent to that provider. OpenAI usage can incur charges. The console logs reported model tokens and caps requested output per attempt. It does not impose a dollar cap.
 
+## Generate and run a full-stack app
+
+1. Choose **Full-stack app**, enter a brief, and select **Start run**. Try “Build an inventory manager for tracking products, stock, and suppliers.”
+2. Use **Live preview** to try adding, editing, finding, and deleting records. Preview data lasts until the preview closes.
+3. Choose **Download ZIP** and extract the project. Run `npm start` in the extracted folder and open http://127.0.0.1:3000. Your records are stored in the project's `app.sqlite`.
+
+The built-in generator covers common workflows such as inventory, contacts, bookings, books, expenses, and tasks. A configured model can design custom collections and fields. You can also attach an `app-schema.json` file with your own schema. A schema attachment takes precedence over model planning for full-stack builds.
+
+```json
+{
+  "title": "Equipment Register",
+  "summary": "Track equipment and inspection dates.",
+  "resources": [
+    {
+      "id": "equipment",
+      "label": "Equipment",
+      "fields": [
+        {"id": "name", "label": "Asset name", "type": "text", "required": true},
+        {"id": "inspection", "label": "Next inspection", "type": "date"},
+        {"id": "status", "label": "Status", "type": "select", "options": ["In use", "Retired"]}
+      ]
+    }
+  ]
+}
+```
+
+A schema supports up to six collections and nine fields per collection. Field types are `text`, `multiline`, `number`, `date`, and `select`. IDs use lowercase letters, digits, and hyphens and begin with a letter.
+
 ## Runtime and release scope
 
-The local JavaScript state machine performs planning, rendering, syntax checks, structure and security checks, asset measurement, and packaging. Failed validation re-enters the build and QA stages with a bounded repair attempt. Planning Only mode stops with the application spec. The role library includes the master brief and all 15 agent roles. The model uses the planning and design prompts to generate a structured plan. Implementation uses a static renderer, with no arbitrary code execution, separate agent workers, LangGraph, Docker, WebContainer, generated backends, or database provisioning.
+The studio checks source files and runs SQLite create, read, update, and delete checks for full-stack collections. Generated apps use a trusted Node.js runtime and model output is limited to structured schemas. Planning Only returns the application plan. Static previews run in an isolated browser frame. Visual inspection is manual.
 
-Release previews run in an isolated browser frame. Visual inspection is manual, and tracker persistence is available in the exported app. The release screen provides source inspection, ZIP export, and GitHub Pages instructions. It leaves repository creation and deployment to the user.
+Full-stack exports listen on the loopback interface and are designed for one user. Team access, authentication, payment services, mobile packages, and hosted deployments require separate implementation. The release screen provides source inspection, ZIP export, and local startup instructions.
 
 ```sh
 npm test

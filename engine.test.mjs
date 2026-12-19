@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Script, runInNewContext } from 'node:vm';
 import { buildPrototype, calculate, renderPreview, updateTrackerStorage } from './prototype.mjs';
+import { previewFullStack } from './fullstack/generator.mjs';
 import { execute, hasUnsafeMarkup, normalize, promptNames, readPrompt, stages, zipFiles } from './engine.mjs';
 
 const makeRun = (brief, mode='fast') => ({...normalize({brief,mode}),status:'running',events:[],completed:[],tokens:0});
@@ -152,4 +153,34 @@ test('re-exporting a legacy tracker upgrades only its storage namespace', () => 
     'index.html':files['index.html'],
     'app.js':`store?.getItem("studio-items:project-a"); store?.setItem("studio-items:project-a", 'value');`
   });
+});
+
+test('full-stack builds ship a frontend, API, and an inventory schema', async () => {
+  const request=normalize({brief:'Build an inventory manager for tracking products and stock',buildType:'full-stack',mode:'fast'});
+  const run={...request,status:'running',events:[],completed:[],tokens:0};
+  await execute(run,new AbortController().signal);
+  assert.equal(run.status,'completed',JSON.stringify(run.events));
+  assert.equal(run.spec.resources[0].id,'products');
+  assert.match(run.files['index.html'],/Search records/);
+  assert.match(run.files['server.mjs'],/createStore/);
+  assert.match(run.files['data.mjs'],/DatabaseSync/);
+  assert.match(run.files['README.md'],/npm start/);
+  const preview=previewFullStack(run.files);
+  assert.ok(preview.indexOf('id="schema"')<preview.indexOf('const schema ='));
+  assert.match(run.events.find(event=>event.text.startsWith('SQLite')).text,/create, read, update, and delete/);
+});
+
+test('full-stack planning accepts a custom schema attachment', async () => {
+  const schema={title:'Film catalog',resources:[
+    {id:'films',label:'Films',fields:[{id:'title',label:'Title',type:'text',required:true}]},
+    {id:'directors',label:'Directors',fields:[{id:'name',label:'Name',type:'text',required:true}]}
+  ]};
+  const request=normalize({brief:'Create a film archive',buildType:'full-stack',mode:'plan',attachments:[
+    {name:'app-schema.json',type:'text/plain',data:JSON.stringify(schema)}
+  ]});
+  const run={...request,status:'running',events:[],completed:[],tokens:0};
+  await execute(run,new AbortController().signal);
+  assert.equal(run.status,'planned',JSON.stringify(run.events));
+  assert.deepEqual(run.spec.resources.map(resource=>resource.id),['films','directors']);
+  assert.equal(run.files,undefined);
 });
