@@ -151,10 +151,10 @@ main{zoom:var(--workspace-scale,1)}
 .workspace-divider:hover::before,.workspace-divider:focus-visible::before{background:var(--accent)}
 body:not(.workspace-resizable) .workspace-divider{visibility:hidden}
 .managed-panel{
-  position:relative;min-width:0;width:min(100%,var(--dock-width,100%));max-width:100%;height:var(--dock-height,auto);
+  min-width:0;width:min(100%,var(--dock-width,100%));max-width:100%;height:var(--dock-height,auto);
   overflow:auto;scrollbar-width:thin;overscroll-behavior:contain
 }
-.managed-panel:not(.sidebar):not(.workspace-window){min-height:54px}
+.managed-panel:not(.sidebar):not(.workspace-window){position:relative;min-height:54px}
 .managed-panel .events{max-height:unset;min-height:85px}
 .managed-panel #settings-body{padding:12px}
 .workspace-resize{
