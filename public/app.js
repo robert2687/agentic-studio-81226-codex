@@ -1,3 +1,8 @@
+import { enhanceEditor, initAppearance } from './appearance.js';
+import { mountSettings } from './settings.js';
+import { mountWorkspace } from './workspace.js';
+import { mountSourceControl } from './github.js';
+
 const paths={
   layers:'<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
   home:'<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Zm6 11v-7h6v7"/>',
@@ -42,25 +47,27 @@ function node(tag,text,className){
 document.querySelectorAll('[data-icon]').forEach(element=>{element.innerHTML=icon(element.dataset.icon);});
 const navButtons=[...document.querySelectorAll('.nav')];
 for(const button of navButtons) button.setAttribute('aria-label',button.textContent.trim());
-function applySidebar(collapsed){
-  document.body.classList.toggle('nav-collapsed',collapsed);
-  $('sidebar-toggle').setAttribute('aria-expanded',String(!collapsed));
-  $('sidebar-toggle').setAttribute('aria-label',collapsed?'Expand sidebar':'Collapse sidebar');
-  $('sidebar-toggle-icon').innerHTML=icon(collapsed?'panel-open':'panel-close');
-  for(const button of navButtons) {
-    if(collapsed) button.title=button.getAttribute('aria-label');
-    else button.removeAttribute('title');
-  }
-}
-applySidebar(storage.read('nav-collapsed')==='1');
-$('sidebar-toggle').onclick=()=>{
-  const collapsed=!document.body.classList.contains('nav-collapsed');
-  applySidebar(collapsed);
-  storage.write('nav-collapsed',collapsed?'1':'0');
-};
+initAppearance(storage);
+const workspace=mountWorkspace({storage,onOpenSettings:()=>navigate('settings'),onOpenProjects:()=>navigate('history')});
+workspace.onNavigateHome(()=>navigate('studio'));
+
 
 let config,run,poll,attachments=[];
-let route=storage.read('agentic-route') ?? 'local';
+let route=storage.read('agentic-route');
+let settingsPanel,sourceControlPanel;
+function syncModelChoices(){
+  const requestedDefault=config.defaultRoute&&!['local','agent'].includes(config.defaultRoute)?'model:'+config.defaultRoute:config.defaultRoute;
+  const selected=route??requestedDefault;
+  const field=$('model-route');
+  field.replaceChildren(...Object.entries(config.routing).map(([id,model])=>{
+    const option=node('option',model.name);option.value=id;return option;
+  }));
+  field.value=Object.hasOwn(config.routing,selected)?selected:'local';
+}
+$('model-route').onchange=()=>{
+  route=$('model-route').value;
+  storage.write('agentic-route',route);
+};
 const names={studio:'Home',history:'Projects',session:'Active Session',library:'Prompt library',settings:'Settings'};
 const modes={professional:'Professional',fast:'Fast',premium:'Premium',plan:'Planning only'};
 const runIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -127,6 +134,7 @@ function screen(){
   for(const name of ['preview','source','archive','release']) $(name).disabled=!hasFiles;
   $('delivery-state').textContent=hasFiles?(fullStack?'Runnable project ready':'Static prototype ready'):run?.status==='planned'?'View the generated plan':'Available after validation';
   if(run?.status==='planned') $('source').disabled=false;
+  syncDocuments();
   const log=$('events');
   const logKey=run?.id+':'+(run?.events.length??0);
   if(log.dataset.key!==logKey){
@@ -222,6 +230,7 @@ let currentView;
 async function view(name,id,initial){
   const navigation={};
   currentView=navigation;
+  workspace.setView(name);
   const panelId=name==='session'?'studio':name;
   for(const panel of document.querySelectorAll('.view')) panel.hidden=panel.id!==panelId;
   navButtons.forEach(button=>{
@@ -230,9 +239,12 @@ async function view(name,id,initial){
     else button.removeAttribute('aria-current');
   });
   $('crumb').textContent=names[name];
+  if(panelId==='studio') syncDocuments();
   if(name==='session'){
-    $('execution-pipeline').focus({preventScroll:true});
-    $('execution-pipeline').scrollIntoView({block:'start'});
+    if(workspace.isOpen('main')) {
+      $('execution-pipeline').focus({preventScroll:true});
+      $('execution-pipeline').scrollIntoView({block:'start'});
+    }
     if(id){
       if(id!==run?.id || initial) await track(id,initial);
     }else if(!run && !track.current){
@@ -248,6 +260,7 @@ async function view(name,id,initial){
     window.scrollTo(0,0);
   }
   if(name==='history'){
+    if(!workspace.isOpen('explorer'))workspace.activate('explorer',{focus:false});
     const list=$('history-list');
     $('history-count').textContent='';
     list.textContent='Loading runs…';
@@ -268,23 +281,22 @@ async function view(name,id,initial){
     $('prompt-list').replaceChildren(rows);
   }
   if(name==='settings' && config){
-    const label=node('label','Model route');
-    label.htmlFor='routing';
-    const choices=node('select');
-    choices.id='routing';
-    for(const [id,provider] of Object.entries(config.routing)){
-      const opt=node('option',provider.name+(id==='local'?'':' ('+id+')'));
-      opt.value=id;
-      choices.append(opt);
-    }
-    choices.value=route;
-    choices.onchange=()=>{route=choices.value;storage.write('agentic-route',route);$('engine-label').textContent=config.routing[route].name;};
-    $('settings-body').replaceChildren(node('h2','Execution environment'),node('p','The built-in generator creates single-user records apps, trackers, calculators, length converters, and landing pages. A configured model can design custom collections and fields for full-stack builds. Configure OpenAI or Ollama on the server to use a model for planning and screenshots.'),label,choices,node('p','Runs are stored on this machine. Preview apps run in an isolated browser frame. Exported trackers can save data in their browser.'),node('p','Repository input reads the README from a public GitHub repository.'));
+    const github=typeof id==='string' && id.startsWith('github');
+    const notice=github?id.split('/')[1]:undefined;
+    if (!settingsPanel) settingsPanel=mountSettings($('settings-body'),async()=>{
+      config=await get('config');
+      if(!savedDraft&&config.general){$('mode').value=config.general.mode;$('build-type').value=config.general.buildType;}
+      syncModelChoices();
+    },workspace,{section:github?'integrations':undefined,notice,getRun:()=>run,openHome:()=>navigate('studio'),openProject:id=>openSourceControl(id)});
+    else if(github) settingsPanel.open('integrations',notice);
+    else settingsPanel.reload();
   }
+
 }
 function locationView(){
   if(!config) return;
   const fragment=location.hash.slice(1);
+  if(fragment==='settings/github'||fragment.startsWith('settings/github/')) return view('settings',fragment.slice(9));
   if(fragment.startsWith('run/')){
     const id=fragment.slice(4);
     if(runIdPattern.test(id)) return view('session',id);
@@ -310,8 +322,10 @@ function setRepositoryVisible(visible){
   $('repository-field').hidden=!visible;
   $('repo').setAttribute('aria-expanded',String(visible));
 }
+let savedDraft=false;
 try {
   const draft=JSON.parse(storage.read('agentic-draft')??'null');
+  savedDraft=Boolean(draft);
   if(typeof draft?.brief==='string') $('brief').value=draft.brief.slice(0,12000);
   if(typeof draft?.repository==='string' && draft.repository){
     $('repository').value=draft.repository;
@@ -382,7 +396,7 @@ $('request').onsubmit=async event=>{
   showError();
   $('start').disabled=true;
   try{
-    const initial=await api('runs',{brief:$('brief').value,mode:$('mode').value,buildType:$('build-type').value,repository:$('repository').value,attachments,route});
+    const initial=await api('runs',{brief:$('brief').value,mode:$('mode').value,buildType:$('build-type').value,repository:$('repository').value,attachments,route:$('model-route').value});
     history.pushState(null,'','#run/'+initial.id);
     await view('session',initial.id,initial);
   }catch(error){showError(error.message);}
@@ -409,30 +423,109 @@ $('copy-run').onclick=async()=>{
     field.select();
   }
 };
-$('preview').onclick=()=>{
+let previewRun,editorRun;
+let editorFiles,editorLoad;
+const fileEdits=new Map();
+
+function populatePreview(){
+  const target=$('preview-body');
+  if(!run?.hasFiles){
+    previewRun=undefined;
+    $('preview-caption').textContent='A completed build is needed for preview.';
+    target.replaceChildren(node('p','Run a build or open a released project.','workspace-empty'));
+    return;
+  }
+  if(previewRun===run.id) return;
+  previewRun=run.id;
+  $('preview-caption').textContent=run.title;
   const frame=node('iframe');
   frame.title='Generated app preview';
   frame.setAttribute('sandbox','allow-scripts allow-forms');
   frame.src='/api/runs/'+run.id+'/preview';
-  showDialog(run.title+' · Live preview').append(frame);
-};
-$('source').onclick=async()=>{
+  target.replaceChildren(frame);
+}
+
+function showFile(runId,filename,readOnly){
+  const files=editorFiles;
+  const box=node('textarea',undefined,'workspace-editor-text');
+  box.setAttribute('aria-label','Source file '+filename);
+  box.spellcheck=false;
+  box.readOnly=readOnly;
+  const key=runId+'/'+filename;
+  box.value=fileEdits.get(key)??files[filename];
+  const toolbar=node('div',undefined,'workspace-editor-tools');
+  const select=node('select');
+  select.setAttribute('aria-label','Source file');
+  for(const name of Object.keys(files)){
+    const option=node('option',name);
+    option.value=name;
+    select.append(option);
+  }
+  select.value=filename;
+  select.onchange=()=>showFile(runId,select.value,readOnly);
+  const download=node('button','Download file','subtle');
+  download.type='button';
+  download.onclick=()=>{
+    const link=node('a');
+    link.href=URL.createObjectURL(new Blob([box.value],{type:'text/plain;charset=utf-8'}));
+    link.download=filename;
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  };
+  const notes=node('p',readOnly?'Generated plan · read only':'Edits are kept in this tab. The verified build and ZIP use the original source.','workspace-editor-note');
+  box.addEventListener('input',()=>fileEdits.set(key,box.value));
+  toolbar.append(select,download);
+  $('editor-body').replaceChildren(toolbar,enhanceEditor(box),notes);
+}
+async function populateEditor(){
+  const target=$('editor-body');
+  const selected=run;
+  if(!selected || !selected.hasFiles && selected.status!=='planned'){
+    editorRun=undefined;
+    editorFiles=undefined;
+    $('editor-caption').textContent='Open a run to inspect its source.';
+    target.replaceChildren(node('p','Source appears here after a build or planning run.','workspace-empty'));
+    return;
+  }
+  if(editorRun===selected.id||editorLoad===selected.id) return;
+  editorLoad=selected.id;
+  editorRun=undefined;
+  $('editor-caption').textContent=selected.title;
+  target.replaceChildren(node('p','Loading source…','workspace-empty'));
   try{
-    const selected=run;
-    if(selected.status==='planned'){showDialog('Project plan').append(node('pre',JSON.stringify(selected.spec,null,2)));return;}
-    const files=await get('runs/'+selected.id+'/files');
-    const body=showDialog('Source code');
-    const tabs=node('div',undefined,'file-tabs');
-    const pre=node('pre',files['index.html']);
-    for(const [name,value] of Object.entries(files)){
-      const button=node('button',name,'subtle');
-      button.onclick=()=>{pre.textContent=value;for(const tab of tabs.children)tab.setAttribute('aria-pressed',String(tab===button));};
-      button.setAttribute('aria-pressed',String(name==='index.html'));
-      tabs.append(button);
-    }
-    body.append(tabs,pre);
-  }catch(error){modalError(error);}
-};
+    const files=selected.status==='planned'?{'plan.json':JSON.stringify(selected.spec,null,2)}:await get('runs/'+selected.id+'/files');
+    if(run?.id!==selected.id) return;
+    editorRun=selected.id;
+    editorFiles=files;
+    showFile(selected.id,Object.hasOwn(files,'index.html')?'index.html':Object.keys(files)[0],selected.status==='planned');
+  }catch(error){
+    if(run?.id===selected.id) target.replaceChildren(node('p',error.message,'workspace-empty error'));
+  }finally{if(editorLoad===selected.id) editorLoad=undefined;}
+}
+function syncDocuments(){
+  if(workspace.isOpen('preview')) populatePreview();
+  if(workspace.isOpen('editor')) populateEditor();
+}
+$('preview').onclick=()=>{workspace.activate('preview');populatePreview();};
+$('source').onclick=()=>{workspace.activate('editor');populateEditor();};
+let activatingSourceControl=false;
+function openSourceControl(id,activate=true){
+  if(activate){
+    activatingSourceControl=true;
+    try{workspace.activate('source-control');}
+    finally{activatingSourceControl=false;}
+  }
+  if(!sourceControlPanel) sourceControlPanel=mountSourceControl($('source-control-body'),{
+    storage,getRun:()=>run,getModel:()=>$('model-route').value,settings:()=>navigate('settings/github')
+  });
+  sourceControlPanel.open(id);
+}
+$('open-source-control').onclick=()=>openSourceControl();
+document.addEventListener('workspace:activated',event=>{
+  if(event.detail==='preview') populatePreview();
+  if(event.detail==='editor') populateEditor();
+  if(event.detail==='source-control'&&!activatingSourceControl) openSourceControl(undefined,false);
+});
 $('archive').onclick=()=>{window.location.assign('/api/runs/'+run.id+'/zip');};
 $('release').onclick=()=>{
   const area=showDialog('GitHub & deployment');
@@ -450,12 +543,13 @@ $('release').onclick=()=>{
 $('start').disabled=true;
 try{
   config=await get('config');
-  if(!Object.hasOwn(config.routing,route)) route='local';
-  $('engine-label').textContent=config.routing[route].name;
+  if(!savedDraft){$('build-type').value=config.general?.buildType??'full-stack';$('mode').value=config.general?.mode??'professional';}
+  syncModelChoices();
   $('connection').textContent='Local runtime online';
   $('start').disabled=false;
   screen();
   await locationView();
+  if(workspace.isOpen('source-control')) openSourceControl(undefined,false);
 }catch(error){
   $('connection').textContent='Runtime unreachable';
   showError(error.message);

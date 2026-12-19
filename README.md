@@ -12,17 +12,47 @@ npm start
 
 Open http://127.0.0.1:4173. Use **Use example** to start with a tracker brief. Run logs and releases are saved in `.studio-data/`.
 
-## Inputs and optional models
+## Customize the workspace
 
-Upload supported text and source files or provide a public GitHub repository URL to use its README as context. Repository contents are read-only and the repository is never cloned or executed.
+Use the bottom dock to open minimized panels or switch between Standard, Developer, AI Focus, Preview Focus, Compact, and Custom. Drag a panel edge to resize it. Float a panel from its title bar, then drag the title bar to move it. Arrow keys move a focused floating title bar or resize a focused handle. Maximize returns the panel to its previous position when restored.
 
-| Route | Server environment |
-| --- | --- |
-| Built-in | No configuration |
-| OpenAI | `OPENAI_API_KEY` and `OPENAI_MODEL`. Choose a model that supports Chat Completions JSON mode. |
-| Ollama | `OLLAMA_MODEL`. Start Ollama on port 11434 and install that model first. |
+In **Settings → Workspace & Windows**, adjust scale, density, panel resizing, floating, edge snapping, and layout storage. Layout preferences are saved in the current browser. **Reset Workspace Layout** restores the default layout.
 
-Select the configured route in **Settings**. Set `OPENAI_VISION=1` or `OLLAMA_VISION=1` when the selected model accepts images. When using a model route, the brief and relevant context are sent to that provider. OpenAI usage can incur charges. The console logs reported model tokens and caps requested output per attempt. It does not impose a dollar cap.
+The AI build assistant accepts prompts and build inputs. The bottom terminal shows build activity. Code editor changes stay in the current tab and can be downloaded one file at a time; the verified preview and project ZIP use the original build.
+
+## GitHub and source control
+
+1. Open **Settings → GitHub Integration** to connect an account, synchronize repositories, or import a public repository by its `owner/repository` name.
+2. Open **Source Control** from the workspace dock. Track a released build to create a local repository, or select an imported project. Edit working files, stage changes, inspect a diff, and commit.
+3. Connect the project to a repository before fetching, pulling, or pushing. Studio requires a clean working tree before pull, switch, or merge. Pull is fast-forward only. A merge can be reviewed and then committed separately. All pushes require confirmation.
+
+GitHub App authentication is preferred. Set `STUDIO_GITHUB_CLIENT_ID`, `STUDIO_GITHUB_CLIENT_SECRET`, and `STUDIO_GITHUB_CALLBACK_URL` on the Studio server. Register the exact callback URL with the app, for example `http://127.0.0.1:4173/api/github/oauth/callback`. Install the app on the target repositories. Grant Metadata read permission for discovery and Contents write permission for pushes. Repository creation needs a corresponding creation or administration permission. See the [GitHub App authorization guide](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app).
+
+Set the same `STUDIO_CREDENTIAL_KEY` used for model credentials before connecting GitHub. A repository-scoped GitHub personal access token is also supported. Studio stores encrypted GitHub credentials in `.studio-data/github.sqlite` and working copies in `.studio-data/git-projects/`. Disconnecting an account removes its saved credential from Studio. GitHub authorization can also be revoked through GitHub’s account settings.
+
+Importing a repository creates a separate Git working copy. To attach a released build to an existing repository, imported files are kept intact. Copying generated files is available when the working tree is empty. Source control edits are separate from the verified release and its preview. Studio does not run code or hooks from imported repositories.
+
+The commit dialog can suggest a message from staged file names. If a configured AI model is selected in the build form, the optional AI suggestion sends only staged paths and status codes to that provider.
+
+The publishing dialog shows the selected repository, destination branch, staged diff, and potential secret findings before submitting an approved commit and push. The scan checks common credential patterns in text and known sensitive filenames. It also checks outgoing history before publishing. A rejected push leaves any new local commit available to inspect and retry. The **Pull Requests** and **GitHub Actions** tabs use the permissions granted by the account and App installation. Enable Pull requests write access for creating or reviewing pull requests and Actions read access for monitoring runs.
+
+## Settings and Configuration Center
+
+Open **Settings** to add providers, register model identifiers, assign agent routes, and review usage. The build form can select the built-in generator, a saved model, or agent-specific routing. Agent routing uses research and design responses as planning context. Coding, review, and testing agents supply advice while Studio's renderer and validation checks remain responsible for the delivered app.
+
+Use Settings search to jump to controls. Appearance and workspace preferences stay in the current browser. **Data & Backup** exports configuration without saved credentials. A restore imports new provider and model records, remaps their routes, and applies the saved defaults. **Diagnostics** checks SQLite integrity and shows a recent audit trail. **Automation** exposes checks for existing runs and manual GitHub workflows. Deployment agents can provide release guidance; hosted deployment is not configured in Studio.
+
+Supported adapters are OpenAI, Anthropic, Gemini, Azure OpenAI v1, OpenRouter, Ollama, and local or custom OpenAI-compatible servers. Configure Azure with a resource base URL ending in `/openai/v1`. Local servers use `localhost` or `127.0.0.1`; cloud endpoints require public HTTPS. The model endpoint override must share the provider's origin.
+
+Set `STUDIO_CREDENTIAL_KEY` to a base64-encoded random 32-byte key supplied through your environment or secret manager. OpenSSL can generate a key with `openssl rand -base64 32`. Keep the same key across restarts and keep a backup. Set `STUDIO_SETTINGS_PASSWORD` to require a password in addition to loopback access. The settings database is `.studio-data/settings.sqlite`. Its first-start migration creates configuration, encrypted credentials, and usage tables. Application exports do not include these files.
+
+Provider tests query the model catalog. Model tests make a short completion or embedding request and can incur a charge. Choose model capabilities based on provider documentation. Global, provider, model, and agent parameters apply in that order. Provider streaming responses are assembled on the server before Studio consumes the result. Tool and function support are recorded as model capabilities; Studio does not dispatch model tools.
+
+The usage dashboard reports actual requests and provider-reported token counts for saved configurations. Cost estimates come from the configured USD prices. Optional budget enforcement reserves an estimated request cost before sending text requests. Provider billing may differ from the local estimates. Date ranges and daily budget boundaries use UTC.
+
+For existing environment-based routes, `OPENAI_API_KEY` with `OPENAI_MODEL` and `OLLAMA_MODEL` are still accepted. Set `OPENAI_VISION=1` or `OLLAMA_VISION=1` for image-capable models. Use a saved configuration to track usage and apply budgets to that provider.
+
+You can upload supported text and source files or provide a public GitHub repository URL to use its README as context. With a model selected, Studio sends the relevant brief and attachments to that model provider.
 
 ## Generate and run a full-stack app
 
