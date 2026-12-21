@@ -1,8 +1,10 @@
+import { migrate } from '../platform/sqlite.mjs';
+import { createEditor } from '../editor/store.mjs';
 import { publishPreview, scanOutgoing } from './publish.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { chmod, cp, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { branchName, difference, fileList, git, gitAction, githubRemote, importFiles, inspect, mergePreview, normalizeRepo, projectId, workspaceFile, writeWorkspaceFile } from './git.mjs';
 
 const apiOrigin='https://api.github.com';
@@ -98,18 +100,21 @@ async function exchange(parameters){
   return {token:data.access_token,refresh:data.refresh_token??null,expires:data.expires_in?Date.now()+1000*data.expires_in:null};
 }
 
-export async function createSourceControl({dir,buildFiles,settings}){
+export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>null}){
   const root=join(dir,'git-projects');
   await mkdir(root,{recursive:true,mode:0o700});
   const filename=join(dir,'github.sqlite');
   const db=new DatabaseSync(filename);
   await chmod(filename,0o600);
-  db.exec(`
+  try{migrate(db,'GitHub and editor',[`
     CREATE TABLE IF NOT EXISTS github_accounts (id TEXT PRIMARY KEY, profile TEXT NOT NULL, credential TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS git_projects (id TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE UNIQUE INDEX IF NOT EXISTS git_projects_run ON git_projects (json_extract(data,'$.run')) WHERE json_extract(data,'$.run') IS NOT NULL;
-    PRAGMA user_version=1;
-  `);
+  `,`
+    CREATE TABLE IF NOT EXISTS editor_history (project TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(project, seq));
+    CREATE TABLE IF NOT EXISTS editor_cursor (project TEXT PRIMARY KEY, seq INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS editor_snapshots (project TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, created TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(project,id));
+  `]);}catch(error){db.close();throw error;}
   const key=credentialKey(),authorizations=new Map(),refreshing=new Map(),locks=new Set();
   const accountRow=db.prepare('SELECT * FROM github_accounts WHERE id=?');
   const allAccounts=db.prepare('SELECT profile FROM github_accounts ORDER BY id');
@@ -420,7 +425,32 @@ export async function createSourceControl({dir,buildFiles,settings}){
     }
     return {message:files.length===1?'Update '+files[0].path:'Update '+files.length+' project files',model:null};
   }
+  async function duplicate(id,name){
+    return exclusive(id,async()=>{
+      const original=get(id);
+      const identifier=randomUUID(),temporary=await mkdtemp(join(root,'copy-'));
+      try{
+        await cp(path(id),temporary,{recursive:true,dereference:false,verbatimSymlinks:true,
+          filter:source=>!['.git','node_modules'].includes(basename(source))});
+        await git(temporary,['init','-b','main']);
+        await rename(temporary,path(identifier));
+        return save({id:identifier,name,run:null,account:null,remote:null,synchronizedAt:null,editorCopyOf:original.id,editorSourceRun:original.run??original.editorSourceRun??null});
+      }finally{await rm(temporary,{recursive:true,force:true});}
+    });
+  }
+  async function openRunProject(id,name){
+    const row=projectForRun.get(id);
+    if(row)return JSON.parse(row.data);
+    try{return await createProject({run:id,name});}
+    catch(error){
+      const linked=projectForRun.get(id);
+      if(linked)return JSON.parse(linked.data);
+      throw error;
+    }
+  }
+  const editor=createEditor({db,getProject:get,projectPath:path,exclusive,settings,duplicate,runInfo});
   return {
+    editor,openRunProject,
     status,startOAuth,finishOAuth,connectToken,disconnect:id=>{if(!dropAccount.run(id).changes)throw Error('GitHub account not found.');},
     repoList,describe,createRepo,createProject,projectRemote,action,suggest,syncBuild,listPulls,pullDetails,listActions,createPull,reviewPull,publish,
     publishPreview:id=>publishPreview(path(get(id).id)),

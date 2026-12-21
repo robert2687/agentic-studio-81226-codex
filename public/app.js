@@ -1,3 +1,4 @@
+import { mountApplicationEditor } from './application-editor.js';
 import { enhanceEditor, initAppearance } from './appearance.js';
 import { mountSettings } from './settings.js';
 import { mountWorkspace } from './workspace.js';
@@ -68,7 +69,7 @@ $('model-route').onchange=()=>{
   route=$('model-route').value;
   storage.write('agentic-route',route);
 };
-const names={studio:'Home',history:'Projects',session:'Active Session',library:'Prompt library',settings:'Settings'};
+const names={studio:'Home',history:'Projects',application:'Edit Application',session:'Active Session',library:'Prompt library',settings:'Settings'};
 const modes={professional:'Professional',fast:'Fast',premium:'Premium',plan:'Planning only'};
 const runIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const statusText={running:'In progress',completed:'Released',planned:'Plan ready',failed:'Failed',cancelled:'Cancelled',interrupted:'Interrupted'};
@@ -131,7 +132,7 @@ function screen(){
   $('metric-runtime').textContent=fullStack?'Node.js + SQLite':'Static sandbox';
   $('metric-tokens').textContent=(run?.tokens??0).toLocaleString();
   const hasFiles=Boolean(run?.hasFiles);
-  for(const name of ['preview','source','archive','release']) $(name).disabled=!hasFiles;
+  for(const name of ['preview','source','archive','release','edit-application']) $(name).disabled=!hasFiles;
   $('delivery-state').textContent=hasFiles?(fullStack?'Runnable project ready':'Static prototype ready'):run?.status==='planned'?'View the generated plan':'Available after validation';
   if(run?.status==='planned') $('source').disabled=false;
   syncDocuments();
@@ -214,7 +215,15 @@ function renderHistory(){
     const link=node('a',undefined,'row');
     link.href='#run/'+entry.id;
     link.append(node('strong',entry.title),node('small',statusText[entry.status]+' · '+new Date(entry.createdAt).toLocaleString()));
-    rows.append(link);
+    const item=node('div',undefined,'project-history-row');
+    item.append(link);
+    if(entry.status==='completed'){
+      const edit=node('a','Edit Application','subtle');
+      edit.href='#edit/run/'+entry.id;
+      edit.setAttribute('aria-label','Edit Application: '+entry.title);
+      item.append(edit);
+    }
+    rows.append(item);
   }
   list.replaceChildren(rows);
 }
@@ -269,7 +278,13 @@ async function view(name,id,initial){
       if(currentView!==navigation) return;
       runHistory=runs;
       renderHistory();
+      loadEditableProjects(navigation);
     }catch(error){if(currentView===navigation) list.textContent=error.message;}
+  }
+  if(name==='application'){
+    const [type,project]=id??[];
+    if(!project)return navigate('history');
+    applicationEditor.open(type,project);
   }
   if(name==='library' && config){
     const rows=node('div',undefined,'rows');
@@ -282,13 +297,15 @@ async function view(name,id,initial){
   }
   if(name==='settings' && config){
     const github=typeof id==='string' && id.startsWith('github');
-    const notice=github?id.split('/')[1]:undefined;
+    const [,action,project]=github?id.split('/'):[];
+    const notice=['pulls','import'].includes(action)?undefined:action;
+    const githubView=action==='pulls'?{tab:'pulls',project}:action==='import'?{tab:'repositories',editImport:true}:undefined;
     if (!settingsPanel) settingsPanel=mountSettings($('settings-body'),async()=>{
       config=await get('config');
       if(!savedDraft&&config.general){$('mode').value=config.general.mode;$('build-type').value=config.general.buildType;}
       syncModelChoices();
-    },workspace,{section:github?'integrations':undefined,notice,getRun:()=>run,openHome:()=>navigate('studio'),openProject:id=>openSourceControl(id)});
-    else if(github) settingsPanel.open('integrations',notice);
+    },workspace,{section:github?'integrations':undefined,notice,githubView,getRun:()=>run,openHome:()=>navigate('studio'),openProject:id=>openSourceControl(id),editProject:id=>navigate('edit/project/'+id)});
+    else if(github) settingsPanel.open('integrations',notice,githubView);
     else settingsPanel.reload();
   }
 
@@ -297,6 +314,8 @@ function locationView(){
   if(!config) return;
   const fragment=location.hash.slice(1);
   if(fragment==='settings/github'||fragment.startsWith('settings/github/')) return view('settings',fragment.slice(9));
+  const application=/^edit\/(run|project)\/([a-f0-9-]{36})$/.exec(fragment);
+  if(application&&runIdPattern.test(application[2]))return view('application',application.slice(1));
   if(fragment.startsWith('run/')){
     const id=fragment.slice(4);
     if(runIdPattern.test(id)) return view('session',id);
@@ -516,10 +535,41 @@ function openSourceControl(id,activate=true){
     finally{activatingSourceControl=false;}
   }
   if(!sourceControlPanel) sourceControlPanel=mountSourceControl($('source-control-body'),{
-    storage,getRun:()=>run,getModel:()=>$('model-route').value,settings:()=>navigate('settings/github')
+    storage,getRun:()=>run,getModel:()=>$('model-route').value,settings:()=>navigate('settings/github'),editProject:id=>navigate('edit/project/'+id)
   });
   sourceControlPanel.open(id);
 }
+let triedProjectAuthorization=false;
+async function loadEditableProjects(navigation){
+  const area=$('editable-projects');
+  area.replaceChildren();
+  try{
+    let response=await fetch('/api/editor/projects');
+    if(response.status===401&&!triedProjectAuthorization){
+      triedProjectAuthorization=true;
+      const authorization=await fetch('/api/settings/session',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      if(authorization.ok)response=await fetch('/api/editor/projects');
+    }
+    if(!response.ok)return;
+    const projects=(await response.json()).filter(project=>!project.run);
+    if(currentView!==navigation||!projects.length)return;
+    const rows=node('div',undefined,'rows');
+    for(const project of projects){
+      const link=node('a',undefined,'row');
+      link.href='#edit/project/'+project.id;
+      link.append(node('strong',project.name),node('small',project.remote?.fullName??'Local copy'));
+      rows.append(link);
+    }
+    area.append(node('h3','Imported and copied applications'),rows);
+  }catch{}
+}
+const applicationEditor=mountApplicationEditor({storage,
+  openProject:(type,id)=>navigate('edit/'+type+'/'+id),
+  openSourceControl:id=>openSourceControl(id),openSettings:()=>navigate('settings'),
+  openPullRequests:id=>navigate('settings/github/pulls/'+id),openImport:()=>navigate('settings/github/import'),
+  modelChoices:()=>Object.entries(config?.routing??{}).filter(([id])=>id.startsWith('model:')).map(([id,item])=>[id,item.name])
+});
+$('edit-application').onclick=()=>{if(run?.hasFiles)navigate('edit/run/'+run.id);};
 $('open-source-control').onclick=()=>openSourceControl();
 document.addEventListener('workspace:activated',event=>{
   if(event.detail==='preview') populatePreview();

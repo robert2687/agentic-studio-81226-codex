@@ -67,7 +67,7 @@
               </form>
             </section>
             <section class="panel telemetry"><div class="panel-heading"><span class="square green" data-icon="activity"></span><div><h2>Run overview</h2><p id="run-id">No active run</p></div><button type="button" class="subtle run-link" id="copy-run" hidden><span data-icon="link"></span> Copy link</button></div><dl class="metrics"><div><dt>Stages completed</dt><dd id="metric-stages">0 <small>/ 7</small></dd></div><div><dt>Model tokens</dt><dd id="metric-tokens">0</dd></div><div><dt>Quality mode</dt><dd id="metric-mode">Professional</dd></div><div><dt>Runtime</dt><dd id="metric-runtime">Node.js + SQLite</dd></div></dl></section>
-            <section class="panel delivery"><div class="panel-heading"><span class="square amber" data-icon="box"></span><div><h2>Deliverables</h2><p id="delivery-state">Available after validation</p></div></div><div class="delivery-actions"><button type="button" id="preview" disabled><span data-icon="eye"></span>Live preview</button><button type="button" id="source" disabled><span data-icon="code"></span>Source code</button><button type="button" id="archive" disabled><span data-icon="download"></span>Download ZIP</button><button type="button" id="open-source-control"><span data-icon="git"></span> Source Control</button><button type="button" id="release" disabled><span data-icon="git"></span>GitHub &amp; deploy</button></div></section>
+            <section class="panel delivery"><div class="panel-heading"><span class="square amber" data-icon="box"></span><div><h2>Deliverables</h2><p id="delivery-state">Available after validation</p></div></div><div class="delivery-actions"><button type="button" id="preview" disabled><span data-icon="eye"></span>Live preview</button><button type="button" id="edit-application" disabled><span data-icon="code"></span>Edit Application</button><button type="button" id="source" disabled><span data-icon="code"></span>Source code</button><button type="button" id="archive" disabled><span data-icon="download"></span>Download ZIP</button><button type="button" id="open-source-control"><span data-icon="git"></span> Source Control</button><button type="button" id="release" disabled><span data-icon="git"></span>GitHub &amp; deploy</button></div></section>
           </div>
             <section class="panel activity" id="workspace-terminal"><div class="panel-heading"><span class="square blue" data-icon="list"></span><div><h2>Activity log</h2><p>Events from the current run</p></div></div><div id="events" class="events" role="log" aria-live="polite"><div class="empty-log"><span data-icon="terminal"></span><p>Run events will appear here.</p></div></div></section>
         </div>
@@ -82,9 +82,32 @@
             <label>Status<select id="history-status"><option value="">All statuses</option></select></label>
           </div>
           <p id="history-count" class="history-count" role="status"></p>
-          <div id="history-list"></div>
+          <div id="history-list"></div><div id="editable-projects"></div>
           </div>
         </section>
+      </section>
+      <section id="application" class="view" hidden>
+        <div class="intro"><h1 id="application-title">Edit Application</h1><p id="application-meta"></p></div>
+        <div id="application-toolbar" class="application-toolbar"></div>
+        <p id="application-status" class="config-live" role="status"></p>
+        <div class="application-grid">
+          <section class="panel application-files" id="application-files-panel">
+            <div class="panel-heading"><span class="square blue" data-icon="projects"></span><h2>Files</h2></div>
+            <div class="application-panel-body" id="application-files"></div>
+          </section>
+          <section class="panel application-surface" id="application-surface-panel">
+            <div class="panel-heading"><span class="square violet" data-icon="code"></span><h2>Application Editor</h2></div>
+            <div class="application-panel-body" id="application-surface"></div>
+          </section>
+          <section class="panel application-inspector" id="application-inspector-panel">
+            <div class="panel-heading"><span class="square violet" data-icon="settings"></span><h2 id="application-inspector-title">Inspector</h2></div>
+            <div class="application-panel-body" id="application-inspector"></div>
+          </section>
+          <section class="panel application-diagnostics" id="application-diagnostics-panel">
+            <div class="panel-heading"><span class="square blue" data-icon="terminal"></span><h2>Diagnostics</h2></div>
+            <div class="application-panel-body" id="application-diagnostics" aria-live="polite"></div>
+          </section>
+        </div>
       </section>
       <section id="library" class="view" hidden><div class="intro"><h1>Prompt library</h1><p>Browse the master brief and the specialist prompts.</p></div><div class="panel collection" id="prompt-list"></div></section>
       <section id="settings" class="view" hidden><div class="intro"><h1>Settings</h1><p>Manage Studio configuration, integrations, and workspace preferences.</p></div><section class="panel" id="workspace-settings"><div class="panel-heading"><span class="square violet" data-icon="settings"></span><div><h2>Configuration center</h2></div></div><div id="settings-body"></div></section></section>

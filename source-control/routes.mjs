@@ -1,11 +1,10 @@
-export function sourceControlRoutes(service,{authorized,send,readBody,audit}) {
+import { problem, requireSession } from '../platform/http.mjs';
+
+export function sourceControlRoutes(service,{authorized,send,readBody}) {
   return async function handle(request,response,url){
     const {pathname,searchParams}=url;
     const method=request.method;
-    const reply=(status,value,headers)=>{
-      if(method!=='GET') audit?.('github',method+' '+pathname.replace(/[a-f0-9-]{36}|\d{1,20}/g,':id'),status);
-      return send(response,status,value,'application/json',headers);
-    };
+    const reply=(status,value,headers)=>send(response,status,value,'application/json',headers);
     if(pathname==='/api/github/oauth/callback' && method==='GET'){
       let result='connected';
       try{await service.finishOAuth(searchParams,request.headers.cookie,request.headers.host);}
@@ -13,8 +12,8 @@ export function sourceControlRoutes(service,{authorized,send,readBody,audit}) {
       return send(response,303,'','text/plain',{Location:'/#settings/github/'+result,
         'Set-Cookie':'studio-gh-state=; HttpOnly; SameSite=Lax; Path=/api/github/oauth/callback; Max-Age=0'});
     }
-    if(!authorized(request)) return reply(401,{error:'Open Settings to authorize source control on this machine.'});
     try{
+      requireSession(request,authorized,'Open Settings to authorize source control on this machine.');
       if(pathname==='/api/github' && method==='GET') return reply(200,service.status());
       if(pathname==='/api/github/oauth/start' && method==='POST'){
         const data=await readBody(request);
@@ -65,6 +64,9 @@ export function sourceControlRoutes(service,{authorized,send,readBody,audit}) {
         if(verb==='suggest'&&method==='POST') return reply(200,await service.suggest(id,(await readBody(request)).model));
       }
       return reply(404,{error:'Source control endpoint not found.'});
-    }catch(error){return reply(Number.isInteger(error.status)?error.status:400,{error:error.message});}
+    }catch(error){
+      const failure=problem(error);
+      return reply(failure.status,failure.value);
+    }
   };
 }

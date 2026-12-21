@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { link, mkdir, lstat, mkdtemp, open, realpath, readFile, readdir, rename, rm } from 'node:fs/promises';
+import { link, mkdir, lstat, mkdtemp, open, realpath, readFile, readdir, rename, rm, unlink } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -140,7 +140,7 @@ export async function difference(cwd,{path,scope='unstaged',base,target}){
   if(!['staged','unstaged'].includes(scope)) throw Error('Choose a supported diff scope.');
   return output(cwd,[...flags,...(scope==='staged'?['--cached']:[]),'--',...(path?[filePath(path)]:[])]);
 }
-async function safeFile(cwd,name,allowNew=false){
+async function safeFile(cwd,name,allowNew=false,missing=false){
   const parts=filePath(name).split('/');
   let dir=await realpath(cwd);
   for(const [index,part] of parts.entries()){
@@ -149,8 +149,10 @@ async function safeFile(cwd,name,allowNew=false){
     if(stat?.isSymbolicLink() || index<parts.length-1 && stat&&!stat.isDirectory()) throw Error('Symbolic links and special files cannot be edited.');
     if(index===parts.length-1){
       if(stat && (!stat.isFile()||stat.size>1_500_000)) throw Error('Choose a text file under 1.5 MB.');
+      if(!stat&&missing)return null;
       if(!stat&&!allowNew) throw Error('File not found.');
     }else if(!stat){
+      if(missing)return null;
       if(!allowNew) throw Error('File not found.');
       await mkdir(dir,{mode:0o700});
     }
@@ -172,12 +174,18 @@ export async function writeWorkspaceFile(cwd,path,contents,{create=false,expecte
     else await rename(next,file);
   }finally{await rm(temporary,{recursive:true,force:true});}
 }
-export async function workspaceFile(cwd,path){
-  const file=await safeFile(cwd,path);
+export async function workspaceFile(cwd,path,{missing=false}={}){
+  const file=await safeFile(cwd,path,false,missing);
+  if(!file)return null;
   const value=await readFile(file);
   if(value.includes(0)) throw Error('Binary files cannot be opened in the text editor.');
   try{return new TextDecoder('utf-8',{fatal:true}).decode(value);}
   catch{throw Error('The text editor requires UTF-8 files.');}
+}
+export async function removeWorkspaceFile(cwd,path,expected){
+  const file=await safeFile(cwd,path);
+  if(await workspaceFile(cwd,path)!==expected)throw Error('The file changed before deletion.');
+  await unlink(file);
 }
 export async function fileList(cwd){
   return [...new Set((await output(cwd,['ls-files','-z','--cached','--others','--exclude-standard'])).split('\0').filter(Boolean))].sort().slice(0,1000);

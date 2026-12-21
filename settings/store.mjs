@@ -1,3 +1,4 @@
+import { migrate } from '../platform/sqlite.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { endpoint, providerTypes, modelTypes, capabilities, agentRoles, generate, discover, verifyCredential, ProviderError, testEmbedding } from './providers.mjs';
@@ -63,26 +64,17 @@ const day=date=>date.toISOString().slice(0,10);
 
 export function createSettings(filename) {
   const db=new DatabaseSync(filename);
-  const version=db.prepare('PRAGMA user_version').get().user_version;
-  if(version>2) { db.close();throw Error('The settings database requires a newer Studio version.'); }
-  if(version===0) db.exec(`
-    BEGIN IMMEDIATE;
+  try{migrate(db,'Settings',[`
     CREATE TABLE IF NOT EXISTS configuration (kind TEXT NOT NULL,id TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(kind,id));
     CREATE TABLE IF NOT EXISTS credentials (id TEXT PRIMARY KEY, encrypted TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS usage (time TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,agent TEXT NOT NULL,ok INTEGER NOT NULL,input INTEGER,output INTEGER,cost REAL,latency INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS usage_time ON usage(time);
-    PRAGMA user_version=1;
-    COMMIT;
-  `);
-  if(version<2) db.exec(`
-    BEGIN IMMEDIATE;
+  `,`
     CREATE TABLE IF NOT EXISTS settings_audit (time TEXT NOT NULL, scope TEXT NOT NULL, action TEXT NOT NULL, status INTEGER NOT NULL);
-    PRAGMA user_version=2;
-    COMMIT;
-  `);
+  `]);}catch(error){db.close();throw error;}
   const appendAudit=db.prepare('INSERT INTO settings_audit VALUES (?,?,?,?)');
   const readAudit=db.prepare('SELECT time,scope,action,status FROM settings_audit ORDER BY rowid DESC LIMIT 100');
-  function audit(scope,action,status){appendAudit.run(stamp(),scope,action,status);}
+  function audit(scope,action,status,time=stamp()){appendAudit.run(time,scope,action,status);}
   const read=db.prepare('SELECT value FROM configuration WHERE kind=? AND id=?');
   const list=db.prepare('SELECT value FROM configuration WHERE kind=? ORDER BY rowid');
   const write=db.prepare('INSERT INTO configuration VALUES (?,?,?) ON CONFLICT(kind,id) DO UPDATE SET value=excluded.value');

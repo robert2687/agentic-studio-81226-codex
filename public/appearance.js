@@ -85,6 +85,7 @@ export function enhanceEditor(textarea){
     const lineHeight=current.size*current.lineHeight;
     if(current.numbers){
       const labels=[];
+      const diagnostics=new Map(JSON.parse(textarea.dataset.editorDiagnostics??'[]'));
       const width=Math.max(1,textarea.clientWidth-20);
       let offset=0;
       const ctx=minimap.getContext('2d');
@@ -92,6 +93,8 @@ export function enhanceEditor(textarea){
       for(const [index,line] of textLines.slice(0,20000).entries()){
         const label=document.createElement('span');label.textContent=String(index+1);
         label.style.top=offset*lineHeight+'px';
+        const severity=diagnostics.get(index+1);
+        if(severity)label.dataset.diagnostic=severity;
         labels.push(label);
         offset+=current.wrap&&ctx?Math.max(1,Math.ceil(ctx.measureText(line).width/width)):1;
       }
@@ -117,6 +120,7 @@ export function enhanceEditor(textarea){
     lines.scrollTop=textarea.scrollTop;
   }
   textarea.addEventListener('input',schedule);
+  textarea.addEventListener('editor-diagnostics',schedule);
   textarea.addEventListener('scroll',sync);
   nav.addEventListener('click',event=>{
     const rect=minimap.getBoundingClientRect();

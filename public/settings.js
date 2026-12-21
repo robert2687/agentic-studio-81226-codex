@@ -494,8 +494,9 @@ export function mountSettings(root,onChanged,workspace,integration={}){
   }
   function integrations(){
     const area=node('div');
-    githubSettings(area,{...integration,notice:integration.notice,initialSection:integration.githubSection});
+    githubSettings(area,{...integration,notice:integration.notice,initialSection:integration.githubView?.tab??integration.githubSection,initialProject:integration.githubView?.project,editImport:integration.githubView?.editImport});
     integration.githubSection=undefined;
+    integration.githubView=undefined;
     integration.notice=undefined;
     return [card('GitHub','Connect a GitHub App account, browse repositories, or link a project to GitHub.',area)];
   }
@@ -756,5 +757,5 @@ export function mountSettings(root,onChanged,workspace,integration={}){
     }finally{loading=false;}
   }
   load();
-  return {reload:load,open(next,notice){section=next;integration.notice=notice;return load();}};
+  return {reload:load,open(next,notice,githubView){section=next;integration.notice=notice;integration.githubView=githubView;return load();}};
 }

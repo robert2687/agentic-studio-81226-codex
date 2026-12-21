@@ -29,7 +29,7 @@ export const routing = settings => ({
 });
 
 export function normalize(input,settings) {
-  const request = input.brief?.trim();
+  const request = typeof input.brief==='string'?input.brief.trim():'';
   if (typeof request !== 'string' || request.length < 8 || request.length > 12000) throw Error('Enter a brief of 8 to 12,000 characters.');
   if (!Object.hasOwn(modes,input.mode ?? 'professional')) throw Error('Choose a supported quality mode.');
   if (!Object.hasOwn(routing(settings),input.route ?? 'local')) throw Error('The selected model route is unavailable.');
@@ -37,6 +37,7 @@ export function normalize(input,settings) {
   if (!['prototype','full-stack'].includes(buildType)) throw Error('Choose a supported build type.');
   let repository = '';
   if (input.repository) {
+    if(typeof input.repository!=='string')throw Error('Enter a public GitHub URL in owner/repository format.');
     const match = /^https:\/\/github\.com\/([a-z\d][a-z\d-]{0,38})\/([a-z\d_.-]{1,100})\/?$/i.exec(input.repository.trim());
     if (!match || ['.','..'].includes(match[2])) throw Error('Enter a public GitHub URL in owner/repository format.');
     repository = match[1]+'/'+match[2].replace(/\.git$/i,'');

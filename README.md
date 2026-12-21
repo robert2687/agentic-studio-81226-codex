@@ -4,13 +4,14 @@ Agentic Studio generates runnable web projects from a brief. Select **Full-stack
 
 ## Run locally
 
-Requires Node.js 22.15 or later. No package installation is needed.
+Requires Node.js 22.15 or later and Git for project editing.
 
 ```sh
+npm ci
 npm start
 ```
 
-Open http://127.0.0.1:4173. Use **Use example** to start with a tracker brief. Run logs and releases are saved in `.studio-data/`.
+Open http://127.0.0.1:4173. Use **Use example** to start with a tracker brief. Run logs and releases are saved in `.studio-data/`. The [2.0 architecture inventory and foundation plan](docs/agentic-studio-2.0.md) covers module boundaries, migrations, and local verification.
 
 ## Customize the workspace
 
@@ -19,6 +20,18 @@ Use the bottom dock to open minimized panels or switch between Standard, Develop
 In **Settings → Workspace & Windows**, adjust scale, density, panel resizing, floating, edge snapping, and layout storage. Layout preferences are saved in the current browser. **Reset Workspace Layout** restores the default layout.
 
 The AI build assistant accepts prompts and build inputs. The bottom terminal shows build activity. Code editor changes stay in the current tab and can be downloaded one file at a time; the verified preview and project ZIP use the original build.
+
+## Edit an application
+
+Open **Projects → Edit Application** beside a released build, or select an imported project from Projects or Source Control. Studio opens a persistent Git working copy. A build’s original release, preview, and ZIP remain available from its run.
+
+- Use **Visual Editor** to select HTML elements from the preview or component outline. Change text, inline styles, order, and supported component types, then select **Save**. Use **Code Editor** for framework components and nested markup.
+- **Code Editor** supports file tabs, find and replace, syntax coloring, formatting, validation, and an unsaved diff. Press **Control+Space** for suggestions, or **Command+S** on macOS and **Ctrl+S** on other systems to save.
+- In **AI Editor**, choose a configured model and explicitly approve sharing selected saved files. Studio validates targeted replacements, then shows the proposed diffs for a separate approval before saving them.
+- Use **Versions** for source snapshots and comparisons. **Undo** and **Redo** apply to saved editor changes. **Save As** copies saved files to a separate local working tree. Git history, remotes, and installed packages stay with the original project.
+- **Live Preview** runs in a sandboxed browser frame. It supports HTML with local CSS and browser JavaScript, and can compile relative JavaScript and TypeScript module imports. Project servers, package-based builds, and external services require a separate runtime. Generated SQLite apps use their existing in-browser preview mode.
+
+The editor shares files with **Source Control**. Commit, branch, and explicitly approve pushes there. Connected projects can open their pull requests from the editor.
 
 ## GitHub and source control
 

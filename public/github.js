@@ -87,8 +87,8 @@ function detail(items){
 }
 const query=params=>'?'+new URLSearchParams(Object.fromEntries(Object.entries(params).filter(([,value])=>value!==undefined&&value!==null))).toString();
 
-export function githubSettings(root,{openProject,getRun,notice,initialSection='account'}={}){
-  let state,account='',repositories=[],lastSync='',filter='',search='',loadedAccount,section=initialSection,selectedProject='';
+export function githubSettings(root,{openProject,editProject,getRun,notice,initialSection='account',initialProject='',editImport=false}={}){
+  let state,account='',repositories=[],lastSync='',filter='',search='',loadedAccount,section=initialSection,selectedProject=initialProject;
   let generation=0;
   const live=el('p',undefined,'config-live');live.role='status';
   const content=el('div');
@@ -159,7 +159,8 @@ export function githubSettings(root,{openProject,getRun,notice,initialSection='a
       if(['import','current'].includes(target.value)) selected=await request('/projects','POST',{...common,...(target.value==='current'?{run:run.id,name:run.title,includeBuild:include.checked}:{})});
       else selected=await request('/projects/'+target.value+'/remote','PUT',common);
       await load();
-      openProject?.(selected.id);
+      if(editImport&&target.value==='import')editProject?.(selected.id);
+      else openProject?.(selected.id);
     },{submit:'Connect repository'});
   }
   function createRepository(){
@@ -332,7 +333,7 @@ function syntax(line){
   for(const [i,piece] of pieces.entries()) code.append(i%2?el('span',piece,'git-token'):document.createTextNode(piece));
   return code;
 }
-function renderDiff(text,mode){
+export function renderDiff(text,mode){
   const container=el('div',undefined,'git-diff git-diff-'+mode);
   if(!text.trim()){container.append(message('No differences for this selection.'));return container;}
   const hunks=parsePatch(text);
@@ -364,7 +365,7 @@ function renderDiff(text,mode){
   return container;
 }
 
-export function mountSourceControl(root,{storage,getRun,settings,getModel}){
+export function mountSourceControl(root,{storage,getRun,settings,getModel,editProject}){
   let current=storage.read('agentic-git-project')??'',state,git,sequence=0;
   let diffLayout=storage.read('agentic-diff-layout')==='split'?'split':'inline';
   const live=el('p',undefined,'config-live');live.role='status';
@@ -618,7 +619,7 @@ export function mountSourceControl(root,{storage,getRun,settings,getModel}){
   function render(){
     const picker=select([['','Select a project'],...state.projects.map(item=>[item.id,item.name])],current);
     picker.onchange=()=>{current=picker.value;load();};
-    const overview=card('Project source control',row(field('Working project',picker),button('Track current build',trackBuild),button('GitHub settings',settings)));
+    const overview=card('Project source control',row(field('Working project',picker),button('Track current build',trackBuild),...(git&&editProject?[button('Edit Application',()=>editProject(current),'primary')]:[]),button('GitHub settings',settings)));
     if(!git){body.replaceChildren(overview,message('Track a released build or import a GitHub repository from Settings.'));return;}
     const repo=git.project.remote;
     const repoInfo=detail([

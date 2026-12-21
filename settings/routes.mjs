@@ -1,3 +1,4 @@
+import { requireSession } from '../platform/http.mjs';
 import { randomBytes } from 'node:crypto';
 
 export function settingsRoutes(store,send,readBody,{runAutomation}={}) {
@@ -16,10 +17,7 @@ export function settingsRoutes(store,send,readBody,{runAutomation}={}) {
   async function handle(request,response,url) {
     const {pathname,searchParams}=url;
     const method=request.method;
-    const reply=(status,value,headers)=>{
-      if(method!=='GET')store.audit?.('settings',method+' '+pathname.replace(/[a-f0-9-]{36}/g,':id'),status);
-      return send(response,status,value,'application/json',headers);
-    };
+    const reply=(status,value,headers)=>send(response,status,value,'application/json',headers);
     if(!pathname.startsWith('/api/settings')) return false;
     if(pathname==='/api/settings/session' && method==='POST'){
       if(!/^application\/json(?:;|$)/i.test(request.headers['content-type']??'')) return reply(415,{error:'Use the Studio settings interface.'});
@@ -35,7 +33,7 @@ export function settingsRoutes(store,send,readBody,{runAutomation}={}) {
       sessions.set(token,Date.now()+sessionAge);
       return reply(200,{authorized:true},{'Set-Cookie':'studio-settings='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800'});
     }
-    if(!authorized(request)) return reply(401,{error:'Open Settings to start an authorized local session.'});
+    requireSession(request,authorized,'Open Settings to start an authorized local session.');
     if(pathname==='/api/settings' && method==='GET') return reply(200,store.view());
     if(pathname==='/api/settings/general' && method==='PUT') return reply(200,store.generalSave(await readBody(request)));
     if(pathname==='/api/settings/automation' && method==='PUT') return reply(200,store.automationSave(await readBody(request)));
