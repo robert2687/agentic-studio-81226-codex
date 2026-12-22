@@ -153,6 +153,10 @@ try{
   assert.ok((await api('/api/notifications')).items.find(item=>item.id===buildNotice.id).read);
   assert.match(await api('/api/runs/'+generated.id+'/preview'),/data-preview/);
   assert.equal((await api('/api/runs/'+generated.id+'/zip')).subarray(0,2).toString(),'PK');
+  const releasedFiles=await api('/api/search/files?q=index.html');
+  assert.ok(releasedFiles.results.some(item=>item.route==='edit/run/'+generated.id+'?file=index.html'));
+  const releasedProjects=await api('/api/search/projects?q='+encodeURIComponent(generated.title));
+  assert.ok(releasedProjects.results.some(item=>item.route==='edit/run/'+generated.id));
   const project=await api('/api/editor/run/'+generated.id,{method:'POST',json:{}});
   const projectPath='/api/editor/projects/'+project.id;
   const file=await api(projectPath+'/file?path=index.html');

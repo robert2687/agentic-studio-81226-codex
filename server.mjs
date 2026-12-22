@@ -169,7 +169,11 @@ const studioModules=new Set([
   'features/notifications/NotificationCenter.js','features/onboarding/SetupWizard.js',
   'styles/tokens/index.css','styles/themes/studio.css','styles/globals/studio.css'
 ]);
-const dashboard=studioDashboard({sourceControl,settings,orchestration,workflows,command,runs:()=>[...saved.values()]
+const dashboard=studioDashboard({sourceControl,settings,orchestration,workflows,command,
+  searchReleases:()=>[...saved.values()].filter(run=>run.status==='completed'&&run.files)
+    .sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
+    .map(({id,title,files})=>({id,title,paths:Object.keys(files)})),
+  runs:()=>[...saved.values()]
   .sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
   .map(({id,title,status,buildType,createdAt,finishedAt})=>({id,title,status,buildType,createdAt,finished:finishedAt}))});
 let dashboardRequests=0;

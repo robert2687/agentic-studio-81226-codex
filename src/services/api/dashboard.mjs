@@ -21,7 +21,7 @@ function jobStatus(value){
 }
 const row=(label,status,at)=>({label,status,at:at??null});
 
-export function studioDashboard({sourceControl,settings,orchestration,workflows,command,runs}){
+export function studioDashboard({sourceControl,settings,orchestration,workflows,command,runs,searchReleases}){
   const catalog=()=>sourceControl.projectCatalog();
   const recent=()=>catalog().filter(item=>!item.archivedAt&&!item.deletedAt);
   const publicProject=({id,name,run,remote,branch,synchronizedAt,studioModifiedAt,archivedAt,deletedAt})=>({
@@ -90,5 +90,5 @@ export function studioDashboard({sourceControl,settings,orchestration,workflows,
         row('Local runtime','PASSED',new Date().toISOString())
       ]};
   }
-  return {overview,detail,search:createSearchService({sourceControl,settings,orchestration})};
+  return {overview,detail,search:createSearchService({sourceControl,settings,orchestration,releases:searchReleases})};
 }
