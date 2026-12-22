@@ -74,9 +74,18 @@ const modes={professional:'Professional',fast:'Fast',premium:'Premium',plan:'Pla
 const runIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const statusText={running:'In progress',completed:'Released',planned:'Plan ready',failed:'Failed',cancelled:'Cancelled',interrupted:'Interrupted'};
 const get=(path,options)=>fetch('/api/'+path,options).then(async response=>{
-  const data=await response.json();
+  const text=await response.text();
+  let data={};
+  try{data=text?JSON.parse(text):{};}
+  catch{
+    if(response.ok) throw Error('The server returned an invalid response.');
+    throw Error(text.trim() || `Request failed (${response.status}).`);
+  }
   if(!response.ok) throw Object.assign(Error(data.error ?? 'Request failed.'),{status:response.status});
   return data;
+}).catch(error=>{
+  if(error instanceof TypeError) throw Error('Could not reach the local runtime. Check that Agentic Studio is running.');
+  throw error;
 });
 const api=(path,data)=>get(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
 function showError(message=''){
@@ -249,9 +258,11 @@ async function view(name,id,initial){
   if(name!=='technical')technicalPanel?.close();
   const panelId=name==='session'?'studio':name;
   for(const panel of document.querySelectorAll('.view')) panel.hidden=panel.id!==panelId;
+  const activeNav = name==='settings' && typeof id==='string' && id.startsWith('github')
+    ? 'settings/github' : name==='library' && id?.tab==='Knowledge' ? 'library/knowledge' : name;
   navButtons.forEach(button=>{
-    button.classList.toggle('selected',button.dataset.view===name);
-    if(button.dataset.view===name) button.setAttribute('aria-current','page');
+    button.classList.toggle('selected',button.dataset.view===activeNav);
+    if(button.dataset.view===activeNav) button.setAttribute('aria-current','page');
     else button.removeAttribute('aria-current');
   });
   $('crumb').textContent=names[name];

@@ -245,3 +245,23 @@ test('configured routing resolves model_name and accounts for provider usage in 
   assert.equal(result.usage.output, 3);
   assert.equal(requests[1].messages[1].content, 'Use Writer model');
 });
+
+test('memory review gates pinned versions, assignments and restored entries across restarts', async t => {
+  const {run, reopen, agent, lib} = fixture(t);
+  const draft = await run('save', {...document, origin:'agent', category:'Agent execution summaries'});
+  const request = {scope:'a', documents:[draft], budget:4096, id:agent.id, slots:{}};
+  await assert.rejects(run('assign', request), /Unverified/);
+  const approval = {...draft, kind:'document', review:'reviewed'};
+  await assert.rejects(run('save', approval), /Confirm review/);
+  const approved = await run('save', {...approval, confirm:true});
+  await assert.rejects(run('preview', request), /Unverified/);
+  await run('assign', {...request, documents:[approved]});
+  const task = {input:{project:'a', assignment:1}};
+  assert.equal(lib.prepare(agent, task, agent.model).sources[0].version, 2);
+  await run('restore', {...document, id:draft.id, version:2, restore:2});
+  assert.throws(() => lib.prepare(agent, task, agent.model), /Unverified/);
+  reopen();
+  await assert.rejects(run('preview', {...request, documents:[approved]}), /Unverified/);
+  await assert.rejects(run('history', {...document, id:draft.id, scope:'b'}), /unavailable/);
+  assert.equal((await run('history', {...document, id:draft.id})).length, 3);
+});

@@ -12,20 +12,27 @@
   <aside class="sidebar" id="app-sidebar">
     <a class="brand" href="/" aria-label="Agentic Studio home"><span class="brand-mark" data-icon="layers"></span><span>Agentic<span class="brand-accent">Studio</span><small>ENGINEERING CONSOLE</small></span></a>
     <button type="button" class="sidebar-toggle subtle" id="sidebar-toggle" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="sidebar-nav"><span id="sidebar-toggle-icon" data-icon="panel-close"></span></button>
-    <div class="nav-caption">WORKSPACE</div>
     <nav id="sidebar-nav" aria-label="Workspace">
+      <div class="workspace-heading">CREATE</div>
       <button type="button" class="nav selected" data-view="studio"><span data-icon="home"></span><span class="nav-label">Home</span></button>
-      <button type="button" class="nav" data-view="command"><span data-icon="activity"></span><span class="nav-label">Command Center</span></button>
-      <button type="button" class="nav" data-view="history"><span data-icon="projects"></span><span class="nav-label">Projects</span></button>
-      <button type="button" class="nav" data-view="session"><span data-icon="activity"></span><span class="nav-label">Active Session</span></button>
-      <button type="button" class="nav" data-view="orchestration"><span data-icon="cpu"></span><span class="nav-label">Orchestration</span></button>
-      <button type="button" class="nav" data-view="quality"><span data-icon="check"></span><span class="nav-label">Testing &amp; Debugging</span></button>
-      <button type="button" class="nav" data-view="technical"><span data-icon="flow"></span><span class="nav-label">Technical Studio</span></button>
-      <button type="button" class="nav" data-view="workflows"><span data-icon="flow"></span><span class="nav-label">Workflows</span></button>
       <button type="button" class="nav" data-view="library"><span data-icon="terminal"></span><span class="nav-label">Prompt library</span></button>
+      <div class="workspace-heading">BUILD</div>
+      <button type="button" class="nav" data-view="history"><span data-icon="projects"></span><span class="nav-label">Projects</span></button>
+      <button type="button" class="nav" data-view="technical"><span data-icon="flow"></span><span class="nav-label">Technical Studio</span></button>
+      <button type="button" class="nav" data-view="library/knowledge"><span data-icon="projects"></span><span class="nav-label">Project Memory</span></button>
+      <div class="workspace-heading">AGENTS</div>
+      <button type="button" class="nav" data-view="orchestration"><span data-icon="cpu"></span><span class="nav-label">Orchestration</span></button>
+      <button type="button" class="nav" data-view="workflows"><span data-icon="flow"></span><span class="nav-label">Workflows</span></button>
+      <button type="button" class="nav" data-view="session"><span data-icon="activity"></span><span class="nav-label">Active Session</span></button>
+      <div class="workspace-heading">CONNECT</div>
+      <button type="button" class="nav" data-view="settings/github"><span data-icon="flow"></span><span class="nav-label">Integrations</span></button>
+      <div class="workspace-heading">OPERATE</div>
+      <button type="button" class="nav" data-view="command"><span data-icon="activity"></span><span class="nav-label">Command Center</span></button>
+      <button type="button" class="nav" data-view="quality"><span data-icon="check"></span><span class="nav-label">Testing &amp; Debugging</span></button>
+      <div class="workspace-heading">CONTROL</div>
+      <button type="button" class="nav" data-view="settings"><span data-icon="settings"></span><span class="nav-label">Settings</span></button>
     </nav>
     <div class="sidebar-bottom">
-      <button type="button" class="nav" data-view="settings"><span data-icon="settings"></span><span class="nav-label">Settings</span></button>
       <div class="workspace"><span class="workspace-icon" data-icon="code"></span><span><strong>Local workspace</strong><small>Personal environment</small></span></div>
     </div>
   </aside>

@@ -14,6 +14,17 @@ const working=await mkdtemp(join(tmpdir(),'studio-foundation-'));
 const main=fileURLToPath(new URL('../server.mjs',import.meta.url));
 const password='foundation-check-fixture';
 const originals=new Map();
+// The same stores must be copied for upgrade tests and checked after restart.
+const schemas = new Map([
+  ['settings.sqlite', 3],
+  ['github.sqlite', 2],
+  ['agents.sqlite', 1],
+  ['quality.sqlite', 1],
+  ['command.sqlite', 1],
+  ['technical.sqlite', 1],
+  ['workflows.sqlite', 1],
+  ['library.sqlite', 2],
+]);
 let processHandle,provider;
 
 async function copyExisting(){
@@ -23,7 +34,7 @@ async function copyExisting(){
       const contents=await readFile(join(source,entry));
       originals.set(entry,contents);
       await cp(join(source,entry),join(working,entry));
-    }else if(['settings.sqlite','github.sqlite','agents.sqlite','quality.sqlite'].includes(entry)){
+    }else if(schemas.has(entry)){
       const db=new DatabaseSync(join(source,entry),{readOnly:true});
       try{await backup(db,join(working,entry));}
       finally{db.close();}
@@ -212,11 +223,11 @@ try{
     const unchanged=(await readFile(join(source,name))).equals(baseline);
     assert.ok(unchanged,'The source release changed during verification.');
   }
-  for(const [name,version] of Object.entries({'settings.sqlite':3,'github.sqlite':2,'agents.sqlite':1,'quality.sqlite':1,'command.sqlite':1})){
+  for(const [name,version] of schemas){
     const db=new DatabaseSync(join(working,name),{readOnly:true});
     try{
-      assert.equal(db.prepare('PRAGMA user_version').get().user_version,version);
-      assert.equal(db.prepare('PRAGMA quick_check(1)').get().quick_check,'ok');
+      assert.equal(db.prepare('PRAGMA user_version').get().user_version,version,name+' schema version');
+      assert.equal(db.prepare('PRAGMA quick_check(1)').get().quick_check,'ok',name+' integrity');
     }finally{db.close();}
   }
   console.log('Verified startup and restart, existing routes and saved data, Settings, editor persistence, release testing, built-in generation, and an approved model handoff through a loopback Ollama fixture.');

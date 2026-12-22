@@ -506,3 +506,8 @@ body[data-workspace-density=spacious] .stage{min-height:68px}
 .cc-scroll th{position:sticky;top:0;background:var(--panel);color:var(--muted)}
 .cc-content input[type=search]{width:min(100%,360px);margin:8px 0;padding:9px 12px;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:8px}
 #command-body :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+
+#sidebar-nav { min-height:0; overflow-y:auto; scrollbar-width:thin }
+.workspace-heading { margin:14px 10px 5px; font:11px var(--mono); letter-spacing:.12em; color:var(--accent); grid-column:1/-1 }
+.nav-collapsed .workspace-heading { display:none }
+@media(max-width:480px){ .sidebar:not(.workspace-window) #sidebar-nav { max-height:40vh } }

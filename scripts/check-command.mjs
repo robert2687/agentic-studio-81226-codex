@@ -67,6 +67,7 @@ try {
   await once(model, 'listening');
   await start();
   const overview = { action: 'overview' };
+  await api('library', overview, 401);
   await api('command', overview, 401);
   await api('settings/session', { password: 'incorrect' }, 401);
   await api('settings/session', { password });
@@ -79,6 +80,11 @@ try {
   });
   await wait('runs/' + run.id, 'completed');
   const { id: project } = await api('github/projects', { name: 'Fixture', run: run.id });
+  const memory = await api('library', {
+    action:'save', scope:project, kind:'document', name:'Calculator requirements',
+    content:'Arithmetic controls', category:'Project requirements', source:'brief', origin:'agent'
+  });
+  await api('library', {action:'preview', scope:project, documents:[memory], budget:4096}, 400);
   const other = await api('workflows', {
     action: 'template',
     id: 'tracker',
@@ -179,6 +185,9 @@ try {
   await start();
   await api('command', overview, 401);
   await api('settings/session', { password });
+  const persisted = await api('library', { ...overview, scope:project });
+  assert.equal(persisted.documents[0].id, memory.id);
+  assert.equal(persisted.documents[0].review, 'unverified');
   const after = await command('overview');
   assert.equal(after.checks.scan.at, dashboard.checks.scan.at);
   assert.equal(after.usage.requests, 3);

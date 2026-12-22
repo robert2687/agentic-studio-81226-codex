@@ -13,6 +13,11 @@ const categories = [
   'Development guidelines',
   'Testing results',
   'Implementation notes',
+  'Project requirements',
+  'Approved code changes',
+  'Agent execution summaries',
+  'Known issues',
+  'Project preferences',
 ];
 const slots = [
   'System instructions',
@@ -43,6 +48,7 @@ export function createLibrary(file, { projects, agents, settings }) {
  CREATE VIRTUAL TABLE documents USING fts5(scope UNINDEXED,id UNINDEXED,title,content);
  CREATE TABLE trials(scope TEXT,data TEXT);
  `,
+    `CREATE INDEX trials_by_project ON trials(scope);`,
   ]);
   function project(scope) {
     if (scope === '') return null;
@@ -127,7 +133,12 @@ export function createLibrary(file, { projects, agents, settings }) {
       omitted = [];
     let remaining = budget;
     for (const ref of refs) {
-      const { id, version, source, name, content, permissions } = get('document', scope, ref.id, ref.version);
+      const latest = get('document', scope, ref.id);
+      const pinned = ref.version === undefined ? latest : get('document', scope, ref.id, ref.version);
+      if ([latest, pinned].some((d) => d.review === 'unverified'))
+        throw rejected('Unverified memory cannot be shared. Review and reassign the entry.');
+      const { id, version, source, name, content, permissions } = pinned;
+      for (const value of [source, name, content]) sharedText(value);
       const entry = { id, version, source, name, permissions, content };
       // A conservative byte bound for byte-level tokenizers, including citation metadata.
       const bytes = Buffer.byteLength(JSON.stringify(entry)) + 2;
@@ -236,11 +247,23 @@ export function createLibrary(file, { projects, agents, settings }) {
         if (b.id) get(kind, area, b.id);
         if (kind === 'document') {
           if (!categories.includes(b.category)) throw rejected('Choose a category.');
+          const previous = b.id && get(kind, area, b.id);
+          const origin = b.origin ?? previous?.origin ?? 'user';
+          const needsReview = origin === 'agent' || ['reviewed', 'unverified'].includes(previous?.review);
+          const review = b.review ?? (needsReview ? 'unverified' : 'manual');
+          if (!['user', 'agent'].includes(origin) || !['manual', 'unverified', 'reviewed'].includes(review))
+            throw rejected('Invalid memory origin or review status.');
+          if (review === 'manual' && needsReview)
+            throw rejected('Review this memory before sharing.');
+          if (review === 'reviewed' && b.confirm !== true)
+            throw rejected('Confirm review before sharing.');
           Object.assign(item, {
+            origin, review,
             source: text(b.source, 500, 'source'),
             category: b.category,
             permissions: { project: scope, read: 'local session', agent: 'receiveContext' },
           });
+          for (const value of [item.source, item.name, item.content]) sharedText(value);
         } else {
           if (/\{\{/.test(item.content.replace(placeholder, '')))
             throw rejected('Use {{variable_name}} placeholders.');
@@ -261,7 +284,9 @@ export function createLibrary(file, { projects, agents, settings }) {
       }
       case 'restore':
         if (kind === 'assignment') throw rejected('Use assignment editor.');
-        return save(kind, area, get(kind, area, b.id, b.restore), b.version);
+        const restored = get(kind, area, b.id, b.restore);
+        if (kind === 'document') restored.review = 'unverified';
+        return save(kind, area, restored, b.version);
       case 'delete':
         if (kind === 'assignment') throw rejected('Clear the assignment instead.');
         get(kind, area, b.id);

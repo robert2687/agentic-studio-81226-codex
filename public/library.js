@@ -105,7 +105,7 @@ export async function mountLibrary(root, builtins, initial={}) {
     nav.replaceChildren(
       ...['Prompts', 'Knowledge', 'Assignments', 'Test lab'].map((t) =>
         button(
-          t,
+          t === 'Knowledge' ? 'Project Memory' : t,
           () => {
             tab = t;
             draw();
@@ -128,12 +128,25 @@ export async function mountLibrary(root, builtins, initial={}) {
     const query = input(),
       list = el('div'),
       items = doc ? data.documents : data.prompts;
+    const category = select([['', 'All categories'], ...data.categories.map(c => [c,c])]);
+    const status = d => d.review ?? 'legacy';
+    const review = select([['', 'All review states'], ...['legacy','manual','unverified','reviewed'].map(r => [r,r])]);
+    function usage(item) {
+      const pins = data.assignments.flatMap(a => a.documents.filter(d => d.id === item.id).map(d => {
+        const agent = data.agents.find(x => x.id === a.id);
+        const blocked = !agent?.permissions.includes('receiveContext') || item.review === 'unverified';
+        return (agent?.name ?? a.id) + ' · v' + d.version + (blocked ? ' (blocked)' : '');
+      }));
+      return note(pins.length ? 'Pinned by ' + pins.join(', ') : 'No agent assignments');
+    }
     const display = (rows) =>
       list.replaceChildren(
+        ...(!rows.length && items.length ? [note('No matching entries.')] : []),
         ...rows.map((item) =>
           card(
             item.name + ' · v' + item.version,
             note(doc ? item.category + ' · ' + item.source : item.description),
+            ...(doc ? [note((item.origin ?? 'Unknown origin') + ' · ' + status(item)), usage(item)] : []),
             note(
               doc ? (item.excerpt ?? item.content.slice(0, 160)) : item.tags.map((t) => '#' + t).join(' '),
             ),
@@ -175,13 +188,19 @@ export async function mountLibrary(root, builtins, initial={}) {
           : items.filter((x) =>
               [x.name, x.description, x.content, ...x.tags].join(' ').toLowerCase().includes(q),
             );
-      if (q === query.value.trim().toLowerCase()) display(matches);
+      if (q === query.value.trim().toLowerCase()) display(matches.filter(d =>
+        (!category.value || d.category === category.value) && (!review.value || status(d) === review.value)
+      ));
     };
-    query.oninput = guard(search);
+    query.oninput = category.onchange = review.onchange = guard(search);
+    if (doc) body.append(card('Project Memory',
+      note(items.length + ' entries · ' + items.filter(d => d.review === 'unverified').length + ' unverified'),
+      note('Search by title or content. Assign relevant versions in Assignments. Unverified entries are private to the local workspace. Legacy entries retain their original sharing rules.'),
+      row(field('Category', category), field('Review state', review))));
     body.append(
       row(
         field(doc ? 'Search indexed documents' : 'Search names, tags and content', query),
-        button(doc ? 'New document' : 'New prompt', () => edit({}, doc), true),
+        button(doc ? 'New memory' : 'New prompt', () => edit({}, doc), true),
       ),
     );
     if (!doc) {
@@ -209,6 +228,9 @@ export async function mountLibrary(root, builtins, initial={}) {
       );
   }
   function edit(item, doc) {
+    const origin = select([['user','User'],['agent','AI-generated']], item.origin);
+    const approved = input();
+    approved.type = 'checkbox';
     const name = input(item.name),
       description = input(item.description),
       tags = input(item.tags?.join(', ')),
@@ -220,10 +242,12 @@ export async function mountLibrary(root, builtins, initial={}) {
       );
     body.replaceChildren(
       card(
-        item.id ? 'Edit version ' + item.version : doc ? 'New document' : 'New prompt',
+        item.id ? 'Edit version ' + item.version : doc ? 'New memory' : 'New prompt',
         field('Name', name),
         ...(doc
-          ? [field('Category', category), field('Source · path, URL or citation', source)]
+          ? [field('Category', category), field('Source · path, URL or citation', source),
+             field('Origin', origin), field('I reviewed this version for agent use', approved),
+             note('Saving without review blocks all assignments using this entry. Do not include secrets.')]
           : [
               field('Description', description),
               field('Tags · comma separated', tags),
@@ -246,6 +270,7 @@ export async function mountLibrary(root, builtins, initial={}) {
                 content: content.value,
                 source: source.value,
                 category: category.value,
+                ...(doc ? {origin:origin.value, review:approved.checked ? 'reviewed' : 'unverified', confirm:approved.checked} : {}),
               });
               await refresh('Version saved.');
             },
@@ -289,9 +314,10 @@ export async function mountLibrary(root, builtins, initial={}) {
         card(
           'Version ' + v.version + ' · ' + v.name,
           note(v.updated),
-          note(doc ? v.category + ' · ' + v.source : v.description + ' · ' + v.tags.join(', ')),
+          note(doc ? v.category + ' · ' + v.source + ' · ' + (v.review ?? 'legacy') : v.description + ' · ' + v.tags.join(', ')),
           pre(v.content),
           button('Restore as new version', async () => {
+            if (doc && !confirm('Restore as an unverified version? Agent access will pause until reviewed.')) return;
             await api('restore', { kind, id: item.id, restore: v.version, version: item.version });
             await refresh('Version restored.');
           }),
@@ -306,7 +332,8 @@ export async function mountLibrary(root, builtins, initial={}) {
     const checks = data.documents.map((d) => {
       const x = input();
       x.type = 'checkbox';
-      x.checked = !!saved.documents?.some((ref) => ref.id === d.id);
+      x.disabled = d.review === 'unverified';
+      x.checked = !x.disabled && !!saved.documents?.some((ref) => ref.id === d.id);
       return { x, d };
     });
     const read = () => ({
@@ -320,7 +347,7 @@ export async function mountLibrary(root, builtins, initial={}) {
         'Selections use current document versions. The budget counts one token per UTF-8 byte as a conservative estimate. Over-budget documents are skipped in preview and block submission.',
       ),
       field('Knowledge token budget', budget),
-      ...checks.map(({ x, d }) => field(d.name + ' · v' + d.version + ' · ' + d.source, x)),
+      ...checks.map(({ x, d }) => field((x.disabled ? 'Unverified · ' : '') + d.name + ' · v' + d.version + ' · ' + d.source, x)),
       button('Preview context', async () => {
         const result = await api('preview', read());
         output.replaceChildren(
