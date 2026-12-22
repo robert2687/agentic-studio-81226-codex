@@ -143,3 +143,33 @@ test('deployment snapshots match only the linked release and record rejection', 
   });
   assert.equal(store.activity('project', 'fixture')[0].status, 'cancelled');
 });
+
+import { EventEmitter } from 'node:events';
+import { auditMutations } from './platform/audit.mjs';
+
+test('successful polling does not evict security events and arbitrary actions stay private', () => {
+  const events = [];
+  function record(pathname, action, status) {
+    const response = new EventEmitter();
+    response.statusCode = status;
+    auditMutations(
+      { method: 'POST' },
+      response,
+      { requestId: 'test', pathname, append: (e) => events.push(e) },
+      () => action,
+    );
+    response.emit('finish');
+  }
+  record('/api/workflows', 'detail', 200);
+  record('/api/library', 'search', 200);
+  record('/api/command', 'overview', 200);
+  assert.equal(events.length, 0);
+  record('/api/workflows', 'decide', 200);
+  record('/api/command', 'overview', 401);
+  record('/api/library', 'SECRET_CANARY', 400);
+  assert.deepEqual(
+    events.map((e) => e.route),
+    ['/api/workflows decide', '/api/command overview', '/api/library'],
+  );
+  assert.doesNotMatch(JSON.stringify(events), /SECRET_CANARY/);
+});

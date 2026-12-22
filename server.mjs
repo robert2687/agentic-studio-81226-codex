@@ -144,7 +144,8 @@ const server=http.createServer(async(req,res)=>{
   try {
     const url=new URL(req.url,'http://localhost');
     const path=url.pathname;
-    auditMutations(req,res,{requestId,pathname:path,append:audit});
+    let auditAction='';
+    auditMutations(req,res,{requestId,pathname:path,append:audit},()=>auditAction);
     const project=/^\/api\/(?:editor|github|quality|technical)\/projects\/([a-f0-9-]{36})(?:\/|$)/.exec(path)?.[1];
     const execution=/^\/api\/(?:runs|orchestration\/runs|quality\/runs)\/([a-f0-9-]{36})(?:\/|$)/.exec(path)?.[1];
     context={project,execution,request:requestId};
@@ -157,16 +158,20 @@ const server=http.createServer(async(req,res)=>{
     if(path==='/api/command'&&req.method==='POST'){
       requireSession(req,settingsApi.authorized,'Sign in through Settings to open Command Center.');
       const body=await readJsonObject(req,{limit:4096});
+      auditAction=body.action;
       return send(res,200,await command.action(body));
     }
     if(path==='/api/workflows'&&req.method==='POST'){
       requireSession(req,settingsApi.authorized,'Open Settings for a local session.');
       const body=await readJsonObject(req,{limit:180000});
+      auditAction=body.action;
       return send(res,200,await workflows.action(body));
     }
     if(path==='/api/library'&&req.method==='POST'){
       requireSession(req,settingsApi.authorized,'Open Settings for a local session.');
-      return send(res,200,await library.action(await readJsonObject(req,{limit:180000})));
+      const body=await readJsonObject(req,{limit:180000});
+      auditAction=body.action;
+      return send(res,200,await library.action(body));
     }
     if(path==='/api/technical'||path.startsWith('/api/technical/'))return await technicalApi(req,res,url);
     if(path==='/api/quality'||path.startsWith('/api/quality/'))return await qualityApi(req,res,url);

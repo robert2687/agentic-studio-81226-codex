@@ -14,11 +14,25 @@ export function mutationEvent({requestId,method,pathname,status,at=new Date().to
   return {version:1,type:'http.mutation.completed',requestId,at,scope,method,route,status};
 }
 
-export function auditMutations(request,response,{requestId,pathname,append}){
+// These JSON endpoints use POST for reads as well as mutations. Only record known
+// operation names, never arbitrary client text. Keep failed and unauthorized reads.
+const operations=new Map([
+  ['/api/command',['overview','scan','health','github','npm']],
+  ['/api/workflows',['overview','detail','save','start','deploy','cancel','decide','extension','template']],
+  ['/api/library',['overview','search','history','compare','preview','save','restore','delete','assign','test']]
+]);
+const reads=new Set(['overview','detail','history','compare','search','preview']);
+
+export function auditMutations(request,response,{requestId,pathname,append},getAction=()=>''){
   if(!mutation.has(request.method))return;
   response.once('finish',()=>{
     const event=mutationEvent({requestId,method:request.method,pathname,status:response.statusCode});
     if(!event)return;
+    const action=getAction();
+    if(operations.get(pathname)?.includes(action)){
+      if(reads.has(action)&&event.status<400)return;
+      event.route+=' '+action;
+    }
     try{append(event);}
     catch{console.error('Studio could not record an audit event.');}
   });

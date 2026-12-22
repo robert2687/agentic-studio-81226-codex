@@ -257,7 +257,6 @@ export function createCommand(
           }
           save(id, 'health', result);
         }
-        settings.audit('command', b.action, 200);
         return { ok: true };
       } finally {
         busy.delete(id);

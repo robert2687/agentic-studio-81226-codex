@@ -152,6 +152,14 @@ try {
   });
   await wait('orchestration/runs/' + job.id, 'COMPLETED');
   const dashboard = await command('overview');
+  const audit = dashboard.security.audit.filter((entry) => entry.scope === 'command');
+  assert.equal(
+    audit.filter((entry) => entry.action === 'POST /api/command scan' && entry.status === 200).length,
+    1,
+  );
+  assert.equal(audit.filter((entry) => entry.status === 200).length, 2);
+  assert.ok(audit.some((entry) => entry.status === 401));
+  assert.ok(audit.some((entry) => entry.action === 'POST /api/command npm' && entry.status === 400));
   assert.equal(dashboard.checks.health.build, 'Passed');
   assert.equal(dashboard.checks.health.tests, 'Passed');
   assert.equal(dashboard.tests[0].status, 'PASSED');
