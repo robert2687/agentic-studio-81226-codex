@@ -29,7 +29,7 @@ export function mountStatusBar(){
       if(sequence!==current)return;
       get('project').textContent=data.name;
       get('git').textContent=data.branch??'Branch unavailable';
-      get('sync').textContent=data.repository?(data.synchronizedAt?'GitHub connected':'Sync pending'):'GitHub disconnected';
+      get('sync').textContent=data.repository?(data.synchronizedAt?'Repository synced':'Sync pending'):'GitHub disconnected';
     }catch{if(sequence===current)get('project').textContent='Project details unavailable';}
   }};
 }
