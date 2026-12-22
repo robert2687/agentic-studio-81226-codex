@@ -117,5 +117,5 @@ export function createVitePreview(sourceControl){
       active.delete(project);
     }
   }
-  return {build,asset:(token,path)=>artifacts.get(token)?.get(path)};
+  return {build,isBuilding:project=>active.has(project),asset:(token,path)=>artifacts.get(token)?.get(path)};
 }

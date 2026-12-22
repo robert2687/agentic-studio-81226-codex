@@ -714,28 +714,113 @@ $('new-project').onclick=()=>{
   document.body.append(modal);modal.showModal();
 };
 let triedProjectAuthorization=false;
+let projectListMode='active';
+const lifecycleChannel=new BroadcastChannel('agentic-studio-project-lifecycle');
+async function projectRequest(path,method='GET',body){
+  const options={method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)};
+  let response=await fetch(path,options);
+  if(response.status===401&&!triedProjectAuthorization){
+    triedProjectAuthorization=true;
+    const authorization=await fetch('/api/settings/session',{method:'POST',headers:options.headers,body:'{}'});
+    if(authorization.ok)response=await fetch(path,options);
+  }
+  if(!response.ok)throw Error((await response.json()).error??'Project management could not complete the request.');
+  return response.json();
+}
+function projectDialog(title,description,fields,submit,perform){
+  const dialog=node('dialog',undefined,'config-dialog'),form=node('form'),error=node('p',undefined,'danger-text');
+  error.setAttribute('role','alert');
+  const cancel=node('button','Cancel','subtle'),apply=node('button',submit,'primary');
+  cancel.type='button';apply.type='submit';cancel.onclick=()=>dialog.close();
+  form.append(node('h2',title),node('p',description),...fields,error,cancel,apply);
+  form.onsubmit=async event=>{
+    event.preventDefault();apply.disabled=true;cancel.disabled=true;error.textContent='';
+    try{await perform();dialog.close();}
+    catch(problem){error.textContent=problem.message;}
+    finally{apply.disabled=false;cancel.disabled=false;}
+  };
+  dialog.addEventListener('cancel',event=>{if(apply.disabled)event.preventDefault();});
+  dialog.onclose=()=>dialog.remove();dialog.append(form);document.body.append(dialog);dialog.showModal();
+}
 async function loadEditableProjects(navigation){
   const area=$('editable-projects');
-  area.replaceChildren();
+  const mode=projectListMode;
   try{
-    let response=await fetch('/api/editor/projects');
-    if(response.status===401&&!triedProjectAuthorization){
-      triedProjectAuthorization=true;
-      const authorization=await fetch('/api/settings/session',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
-      if(authorization.ok)response=await fetch('/api/editor/projects');
+    const projects=await projectRequest(mode==='trash'?'/api/projects/trash':'/api/projects');
+    if(currentView!==navigation||mode!==projectListMode)return;
+    const shown=projects.filter(project=>mode==='trash'||Boolean(project.archivedAt)===(mode==='archived'));
+    const controls=node('div',undefined,'studio-actions');
+    for(const [key,label] of [['active','Active'],['archived','Archived'],['trash','Trash']]){
+      const tab=node('button',label,key===mode?'primary':'subtle');
+      tab.type='button';tab.setAttribute('aria-pressed',String(key===mode));
+      tab.onclick=()=>{projectListMode=key;void loadEditableProjects(navigation);};
+      controls.append(tab);
     }
-    if(!response.ok)return;
-    const projects=(await response.json()).filter(project=>!project.run);
-    if(currentView!==navigation||!projects.length)return;
+    const refresh=()=>loadEditableProjects(navigation);
+    const removePermanently=targets=>{
+      const fields=targets.map(project=>{
+        const label=node('label',undefined,'config-field'),input=node('input');
+        input.required=true;label.append(node('span','Type the project name: '+project.name),input);
+        return {project,label,input};
+      });
+      projectDialog(targets.length===1?'Permanently delete project?':'Empty Trash?',
+        'This action permanently removes the selected projects from Agentic Studio and cannot be undone. GitHub repositories and account connections are preserved.',
+        fields.map(field=>field.label),'Permanently Delete',async()=>{
+          if(fields.some(({project,input})=>input.value!==project.name))throw Error('Enter each project name exactly as shown.');
+          for(const {project} of fields){
+            try{await projectRequest('/api/projects/'+project.id+'/permanent','DELETE',{confirm:true,name:project.name});}
+            catch(error){await refresh();throw Error(project.name+': '+error.message+' Close this dialog and retry any remaining projects.');}
+          }
+          await refresh();
+        });
+    };
+    if(mode==='trash'&&shown.length){
+      const empty=node('button','Empty Trash','danger-text');empty.onclick=()=>removePermanently(shown);controls.append(empty);
+    }
     const rows=node('div',undefined,'rows');
-    for(const project of projects){
-      const link=node('a',undefined,'row');
-      link.href='#edit/project/'+project.id;
-      link.append(node('strong',project.name),node('small',project.remote?.fullName??'Local copy'));
-      rows.append(link);
+    for(const project of shown){
+      const row=node('div',undefined,'row'),info=node('div'),menu=node('details',undefined,'studio-project-menu'),actions=node('div');
+      menu.append(node('summary','…'));menu.firstChild.setAttribute('aria-label','Actions for '+project.name);
+      const type=project.origin==='linked'?'Linked GitHub repository':project.remote?'Cloned GitHub repository':project.run?'Generated project':'Local project';
+      info.append(node('strong',project.name),node('small',type+(project.remote?' · '+project.remote.fullName:'')));
+      const add=(name,action,style)=>{
+        const item=node('button',name,style??'subtle');item.type='button';item.onclick=()=>{menu.open=false;action();};actions.append(item);return item;
+      };
+      const lifecycle=(action,body)=>projectRequest('/api/studio/project/'+project.id,'POST',{action,...body});
+      if(mode==='active'){
+        add('Open Project',()=>navigate('edit/project/'+project.id));
+        for(const [action,title] of [['rename','Rename Project'],['duplicate','Duplicate Project']]){
+          add(title,()=>{
+            const label=node('label',undefined,'config-field'),input=node('input');
+            input.required=true;input.maxLength=100;input.value=project.name+(action==='duplicate'?' copy':'');
+            label.append(node('span','Project name'),input);
+            projectDialog(title,'', [label],title,async()=>{
+              const result=await lifecycle(action,{name:input.value});await refresh();
+              if(action==='duplicate')navigate('edit/project/'+result.id);
+            });
+          });
+        }
+        add('Archive Project',()=>projectDialog('Archive Project?',project.name+' can be restored from Archived.',[],'Archive',async()=>{await lifecycle('archive');await refresh();}));
+      }
+      if(mode!=='active'&&project.deletionStatus!=='purging'){
+        add('Restore Project',()=>projectDialog('Restore Project?',project.name+' will return to Active projects.',[],'Restore',async()=>{
+          await projectRequest('/api/projects/'+project.id+'/restore','POST',{});await refresh();
+        }));
+      }
+      if(mode!=='trash'){
+        const trash=add(project.remote?'Remove from Agentic Studio':'Delete Project',()=>{
+          const fields=[node('p','Project: '+project.name),node('p','Type: '+type),
+            node('p','Storage: git-projects/'+project.id),node('p','GitHub: '+(project.remote?.fullName??'No repository linked'))];
+          projectDialog('Delete Project?','This project will be moved to Trash. You can restore it before permanent deletion. Save or close any unsaved editor tabs before proceeding.',
+            fields,'Move to Trash',async()=>{await projectRequest('/api/projects/'+project.id,'DELETE',{confirm:true});lifecycleChannel.postMessage(project.id);await refresh();});
+        },'danger-text');
+        const icon=node('span'); icon.textContent=' 🗑';icon.setAttribute('aria-hidden','true');trash.prepend(icon);
+      }else add(project.origin==='linked'?'Delete Local Copy':project.remote?'Delete Local Clone':'Permanently Delete Project',()=>removePermanently([project]),'danger-text');
+      menu.append(actions);row.append(info,menu);rows.append(row);
     }
-    area.append(node('h3','Imported and copied applications'),rows);
-  }catch{}
+    if(!shown.length)rows.append(node('p',mode==='trash'?'Trash is empty.':'No '+mode+' projects.'));
+    area.replaceChildren(node('h3','Editable projects'),controls,rows);
+  }catch(error){if(currentView===navigation)area.replaceChildren(node('p',error.message,'danger-text'));}
 }
 const applicationEditor=mountApplicationEditor({storage,
   openProject:(type,id)=>navigate('edit/'+type+'/'+id),
@@ -745,6 +830,10 @@ const applicationEditor=mountApplicationEditor({storage,
 });
 $('edit-application').onclick=()=>{if(run?.hasFiles)navigate('edit/run/'+run.id);};
 $('open-source-control').onclick=()=>openSourceControl();
+lifecycleChannel.onmessage=({data:id})=>{
+  if(activeProject===id&&applicationEditor.projectTrashed(id))navigate('history');
+};
+
 document.addEventListener('workspace:activated',event=>{
   if(event.detail==='preview') populatePreview();
   if(event.detail==='editor') populateEditor();

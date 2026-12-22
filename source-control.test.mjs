@@ -188,3 +188,32 @@ test('publish checks the staged snapshot and outgoing commits for likely credent
   await gitAction(dir,'commit',{message:'Test fixture'});
   assert.deepEqual(await scanOutgoing(dir,'main'),unsafe.findings);
 });
+
+test('project Trash survives restart and permanent deletion stays inside managed storage',async t=>{
+  const dir=await temp(t);
+  const open=()=>createSourceControl({dir,buildFiles:()=>null,settings:{}});
+  let service=await open();
+  t.after(()=>service.close());
+  const project=await service.createStarter('Lifecycle test',{'index.html':'<p>kept</p>'});
+  const folder=join(dir,'git-projects',project.id);
+  const marker=join(dir,'keep.txt');
+  await writeFile(marker,'outside project');
+  await symlink(marker,join(folder,'external'));
+  await assert.rejects(service.manageProject(project.id,{action:'trash'}),/Confirm/);
+  await assert.rejects(service.manageProject(project.id,{action:'trash',confirm:true},{busy:()=>true}),/active project jobs/);
+  await service.manageProject(project.id,{action:'archive'});
+  assert.equal(service.status().projects.length,0);
+  await service.manageProject(project.id,{action:'trash',confirm:true});
+  assert.equal(await workspaceFile(folder,'index.html'),'<p>kept</p>');
+  assert.throws(()=>service.listFiles(project.id),/Restore/);
+  service.close();
+  service=await open();
+  assert.equal(service.projectCatalog()[0].deletionStatus,'trashed');
+  await service.manageProject(project.id,{action:'restore'});
+  assert.equal(await service.readFile(project.id,'index.html'),'<p>kept</p>');
+  await service.manageProject(project.id,{action:'trash',confirm:true});
+  await assert.rejects(service.manageProject(project.id,{action:'permanent',confirm:true,name:'incorrect'}),/exact name/);
+  await service.manageProject(project.id,{action:'permanent',confirm:true,name:project.name});
+  assert.equal(service.projectCatalog().length,0);
+  assert.equal(await workspaceFile(dir,'keep.txt'),'outside project');
+});

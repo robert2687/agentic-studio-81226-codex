@@ -621,5 +621,16 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       remember();toolbar();fileExplorer();render();diagnostics();
     }
   }
-  return {open,captureProfile,restoreProfile};
+  function projectTrashed(id){
+    if(project?.project.id!==id)return true;
+    if(dirty()||busy){
+      status('This project moved to Trash in another tab. Restore it before saving. Your open edits are still here.',true);
+      return false;
+    }
+    documents.clear();
+    openTabs=[];
+    project=null;
+    return true;
+  }
+  return {open,captureProfile,restoreProfile,projectTrashed};
 }

@@ -4,7 +4,7 @@ import { cloneInto, createCloneManager, ensureCloneRoot, installProject } from '
 import { publishPreview, scanOutgoing } from './publish.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
-import { chmod, cp, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
+import { chmod, cp, lstat, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { branchName, difference, fileList, git, gitAction, githubRemote, importFiles, inspect, mergePreview, normalizeRepo, projectId, workspaceAsset, workspaceFile, writeWorkspaceFile } from './git.mjs';
 
@@ -130,11 +130,16 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
   const projects=()=>allProjects.all().map(row=>JSON.parse(row.data));
   const accounts=()=>allAccounts.all().map(row=>JSON.parse(row.profile));
   const save=project=>{saveProject.run(project.id,JSON.stringify(project));return project;};
-  const get=id=>{
+  const lookup=id=>{
     if(!projectId.test(id)) throw Error('Invalid project.');
     const row=projectRow.get(id);
-    if(!row) throw Error('Source control project not found.');
+    if(!row) throw new GitHubError(404,'Source control project not found.');
     return JSON.parse(row.data);
+  };
+  const get=id=>{
+    const project=lookup(id);
+    if(project.deletedAt)throw new GitHubError(410,'Restore this project from Trash before opening it.');
+    return project;
   };
   const path=id=>join(root,id);
   const usingAccount=id=>{
@@ -292,7 +297,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
         if(remote) await cloneInto(temporary,{repository:remote.fullName,token});
         else await git(temporary,['init','-b','main']);
         if(files&&(!remote||body.includeBuild!==false)) await importFiles(temporary,files);
-        return await installProject(temporary,path(id),()=>save({id,name:name||remote?.name||'Generated build',run,account,remote,synchronizedAt:remote?now():null}));
+        return await installProject(temporary,path(id),()=>save({id,name:name||remote?.name||'Generated build',run,account,remote,origin:remote?'cloned':'local',synchronizedAt:remote?now():null}));
       }finally{await rm(temporary,{recursive:true,force:true});}
     });
   }
@@ -308,7 +313,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
       const url=githubRemote(remote.fullName);
       if(old) await git(cwd,['remote','set-url','origin',url]);
       else await git(cwd,['remote','add','origin',url]);
-      return save({...project,remote,account,synchronizedAt:null});
+      return save({...project,remote,account,origin:project.origin==='cloned'?'cloned':'linked',synchronizedAt:null});
     });
   }
   async function githubProject(id){
@@ -466,9 +471,9 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
       }finally{await rm(temporary,{recursive:true,force:true});}
     });
   }
-  async function manageProject(id,body){
+  async function manageProject(id,body,{busy=()=>false}={}){
     const action=body.action;
-    if(!['rename','duplicate','archive','restore','trash'].includes(action))throw Error('Choose a project action.');
+    if(!['rename','duplicate','archive','restore','trash','permanent'].includes(action))throw Error('Choose a project action.');
     const name=typeof body.name==='string'?body.name.trim():'';
     if(['rename','duplicate'].includes(action)&&(!name||name.length>100||/[\x00-\x1f\x7f]/.test(name)))throw Error('Use a project name between 1 and 100 characters.');
     if(action==='duplicate'){
@@ -477,22 +482,46 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
       return duplicate(id,name);
     }
     return exclusive(id,async()=>{
-      const project=get(id),studioModifiedAt=now();
-      if(action==='restore')return save({...project,studioModifiedAt,archivedAt:null,deletedAt:null});
+      const project=lookup(id),studioModifiedAt=now();
+      if(['archive','trash','permanent'].includes(action)&&busy(project))throw new GitHubError(409,'Wait for active project jobs to finish before changing its lifecycle.');
+      if(action==='permanent'){
+        if(!project.deletedAt||body.confirm!==true||body.name!==project.name)throw new GitHubError(409,'Move the project to Trash and confirm its exact name before permanently deleting it.');
+        await ensureCloneRoot(root);
+        const folder=path(id);
+        const metadata=await lstat(folder).catch(error=>{if(error.code!=='ENOENT')throw error;});
+        if(metadata&&!metadata.isDirectory())throw new GitHubError(409,'The project storage is not a managed directory.');
+        save({...project,deletionStatus:'purging'});
+        try{await rm(folder,{recursive:true,force:true});}
+        catch{throw new GitHubError(500,'Could not remove local project files. Check folder permissions and retry permanent deletion.');}
+        db.exec('BEGIN IMMEDIATE');
+        try{
+          for(const table of ['editor_history','editor_cursor','editor_snapshots'])db.prepare('DELETE FROM '+table+' WHERE project=?').run(id);
+          db.prepare('DELETE FROM git_projects WHERE id=?').run(id);
+          db.exec('COMMIT');
+        }catch(error){db.exec('ROLLBACK');throw error;}
+        return {id,deleted:true};
+      }
+      if(project.deletionStatus==='purging')throw new GitHubError(409,'Retry permanent deletion to finish removing this project.');
+      if(action==='restore'){
+        await ensureCloneRoot(root);
+        const folder=await lstat(path(id)).catch(()=>null);
+        if(!folder?.isDirectory())throw new GitHubError(409,'Restore the local project directory before recovering this project.');
+        return save({...project,studioModifiedAt,archivedAt:null,deletedAt:null,deletionStatus:null,deletedBy:null});
+      }
       if(project.deletedAt)throw Error('This project is in Recently Deleted.');
       if(action==='rename')return save({...project,name,studioModifiedAt});
       if(action==='archive')return save({...project,studioModifiedAt,archivedAt:studioModifiedAt});
       if(body.confirm!==true)throw Error('Confirm moving this project to Recently Deleted.');
-      return save({...project,studioModifiedAt,deletedAt:studioModifiedAt});
+      return save({...project,studioModifiedAt,deletedAt:studioModifiedAt,deletionStatus:'trashed',deletedBy:'local-workspace'});
     });
   }
   async function openRunProject(id,name){
     const row=projectForRun.get(id);
-    if(row)return JSON.parse(row.data);
+    if(row)return get(JSON.parse(row.data).id);
     try{return await createProject({run:id,name});}
     catch(error){
       const linked=projectForRun.get(id);
-      if(linked)return JSON.parse(linked.data);
+      if(linked)return get(JSON.parse(linked.data).id);
       throw error;
     }
   }
