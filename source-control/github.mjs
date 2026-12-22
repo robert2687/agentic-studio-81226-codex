@@ -182,11 +182,11 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
   }
   function oauthReady(){const {client,secret,callback}=oauthEnv();return Boolean(client&&secret&&callback&&key);}
   const status=()=>({accounts:accounts(),projects:projects().filter(project=>!project.archivedAt&&!project.deletedAt),encryptionReady:Boolean(key),oauthReady:oauthReady()});
-  function startOAuth(host,reconnect){
+  function startOAuth(host,reconnect,https=false){
     if(!oauthReady()) throw Error('Set the GitHub App client ID, secret, callback URL, and Studio encryption key.');
     const {client,callback}=oauthEnv();
     const url=new URL(callback);
-    if(url.origin!=='http://'+host||url.pathname!=='/api/github/oauth/callback'||url.search||url.hash||url.username||url.password) throw Error('Open Studio using the origin configured in STUDIO_GITHUB_CALLBACK_URL.');
+    if(url.origin!==(https?'https://':'http://')+host||url.pathname!=='/api/github/oauth/callback'||url.search||url.hash||url.username||url.password) throw Error('Open Studio using the origin configured in STUDIO_GITHUB_CALLBACK_URL.');
     const account=reconnect?JSON.parse(usingAccount(reconnect).profile):null;
     const state=randomBytes(32).toString('hex'),verifier=randomBytes(32).toString('base64url');
     for(const [id,entry] of authorizations) if(entry.expires<Date.now()) authorizations.delete(id);
@@ -198,7 +198,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
       code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',scope:'offline_access',
       ...(account?{login:account.login}:{prompt:'select_account'})
     }).toString();
-    return {url:authorize.href,cookie:'studio-gh-state='+state+'; HttpOnly; SameSite=Lax; Path=/api/github/oauth/callback; Max-Age=600'};
+    return {url:authorize.href,cookie:'studio-gh-state='+state+'; HttpOnly; SameSite=Lax; Path=/api/github/oauth/callback; Max-Age=600'+(https?'; Secure':'')};
   }
   async function finishOAuth(query,cookie,host){
     const state=query.get('state'), code=query.get('code');

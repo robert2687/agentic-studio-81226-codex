@@ -34,6 +34,8 @@ import { databaseService } from './technical/database.mjs';
 import { technicalRoutes } from './technical/routes.mjs';
 import { previewFullStack } from './fullstack/generator.mjs';
 
+import { publicHost } from './platform/cloudflare.mjs';
+const hostedDomain=publicHost(process.env);
 const port=Number(process.env.PORT ?? 4173);
 const dir=process.env.STUDIO_DATA_DIR?pathToFileURL(resolve(process.env.STUDIO_DATA_DIR)+sep):new URL('.studio-data/',import.meta.url);
 const saved=new Map();
@@ -197,7 +199,7 @@ const appPolicy={'Content-Security-Policy':"default-src 'self'; style-src 'self'
 const server=http.createServer(async(req,res)=>{
   command.observe(req,res);
   const requestId=beginRequest(res);
-  const rejected=localRequestProblem(req);
+  const rejected=localRequestProblem(req,hostedDomain);
   if(rejected)return sendProblem(res,rejected);
   let context={};
   try {
@@ -257,7 +259,7 @@ const server=http.createServer(async(req,res)=>{
       return send(res,200,await readFile(new URL('.'+path,import.meta.url)),path.endsWith('.css')?'text/css':'text/javascript',appPolicy);
     }
     if(req.method==='GET' && asset) return send(res,200,await readFile(new URL('public/'+asset[0],import.meta.url)),asset[1],appPolicy);
-    if(req.method==='GET' && path==='/api/health') return send(res,200,{status:'ok',runtime:'Agentic Studio',port:server.address()?.port??port});
+    if(req.method==='GET' && path==='/api/health') return send(res,200,{status:'ok',runtime:'Agentic Studio',...(hostedDomain?{publicHost:hostedDomain}:{}),port:server.address()?.port??port});
     if(req.method==='GET' && path==='/api/config') return send(res,200,{routing:routing(settings),defaultRoute:settings.profile().defaultModel,general:settings.general(),stages,prompts:promptNames});
     if(req.method==='GET' && path==='/api/runs') return send(res,200,[...saved.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(run=>publicRun(run)));
     if(req.method==='GET' && path.startsWith('/api/prompts/')) {

@@ -19,7 +19,7 @@ Run `npm run check` with local loopback access. It runs the test suite, then sta
 
 Before upgrading a populated installation, stop Studio, back up the entire data directory, and rehearse the upgrade with a disposable copy. Verify that existing releases and editable projects reopen. Keep the original data and matching application version together for rollback.
 
-The current Wrangler configuration serves only `public/`. It omits the modules under `/src/` and the Node API. Use `npm start` for the complete local application. A hosted version needs a backend with persistent storage and Git support, plus a review of local session assumptions before network exposure.
+For private remote access, follow the [Cloudflare Tunnel and Access setup](docs/cloudflare.md). The Node backend and project storage stay on the origin machine. The archived static Wrangler configuration cannot run the full app.
 
 ## Studio dashboard
 

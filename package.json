@@ -10,8 +10,10 @@
     "start": "node server.mjs",
     "test": "node --test",
     "check": "npm test && node scripts/check-foundation.mjs && node scripts/check-command.mjs",
-    "deploy": "wrangler deploy",
-    "preview": "wrangler dev"
+    "start:cloudflare": "node --env-file=.env server.mjs",
+    "cloudflare:check": "node --env-file=.env scripts/tunnel.mjs",
+    "deploy": "node --env-file=.env scripts/tunnel.mjs --run",
+    "preview": "node server.mjs"
   },
   "dependencies": {
     "@opentelemetry/api": "1.9.1",

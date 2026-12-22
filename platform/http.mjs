@@ -25,8 +25,16 @@ export function requireSession(request,authorized,message){
   if(!authorized(request))throw new HttpProblem(401,'session_required',message);
 }
 
-export function localRequestProblem(request){
+export function localRequestProblem(request,hostedDomain=null){
   const host=request.headers.host??'';
+  if(hostedDomain&&host===hostedDomain){
+    if(request.headers['x-forwarded-proto']!=='https'||!request.headers['cf-access-jwt-assertion'])
+      return new HttpProblem(403,'access_required','Use the protected Cloudflare HTTPS endpoint.');
+    if(request.method!=='GET'&&(request.headers.origin!=='https://'+host||request.headers['sec-fetch-site']==='cross-site'))
+      return new HttpProblem(403,'cross_origin_mutation','Use the configured Studio origin.');
+    request.studioHttps=true;
+    return;
+  }
   if(!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)){
     return new HttpProblem(403,'invalid_host','Use the local studio URL.');
   }

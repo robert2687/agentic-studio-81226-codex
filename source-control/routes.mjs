@@ -10,14 +10,14 @@ export function sourceControlRoutes(service,{authorized,send,readBody}) {
       try{await service.finishOAuth(searchParams,request.headers.cookie,request.headers.host);}
       catch{result='authorization-failed';}
       return send(response,303,'','text/plain',{Location:'/#settings/github/'+result,
-        'Set-Cookie':'studio-gh-state=; HttpOnly; SameSite=Lax; Path=/api/github/oauth/callback; Max-Age=0'});
+        'Set-Cookie':'studio-gh-state=; HttpOnly; SameSite=Lax; Path=/api/github/oauth/callback; Max-Age=0'+(request.studioHttps?'; Secure':'')});
     }
     try{
       requireSession(request,authorized,'Open Settings to authorize source control on this machine.');
       if(pathname==='/api/github' && method==='GET') return reply(200,service.status());
       if(pathname==='/api/github/oauth/start' && method==='POST'){
         const data=await readBody(request);
-        const flow=service.startOAuth(request.headers.host,data.reconnect);
+        const flow=service.startOAuth(request.headers.host,data.reconnect,request.studioHttps);
         return reply(200,{url:flow.url},{'Set-Cookie':flow.cookie});
       }
       if(pathname==='/api/github/accounts' && method==='POST'){

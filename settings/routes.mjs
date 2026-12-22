@@ -31,7 +31,7 @@ export function settingsRoutes(store,send,readBody,{runAutomation}={}) {
       if(sessions.size>=64) sessions.delete(sessions.keys().next().value);
       const token=randomBytes(32).toString('hex');
       sessions.set(token,Date.now()+sessionAge);
-      return reply(200,{authorized:true},{'Set-Cookie':'studio-settings='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800'});
+      return reply(200,{authorized:true},{'Set-Cookie':'studio-settings='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800'+(request.studioHttps?'; Secure':'')});
     }
     requireSession(request,authorized,'Open Settings to start an authorized local session.');
     if(pathname==='/api/settings' && method==='GET') return reply(200,store.view());
