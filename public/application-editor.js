@@ -587,5 +587,20 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
   addEventListener('beforeunload',event=>{
     if(dirty()){event.preventDefault();event.returnValue='';}
   });
-  return {open};
+  function captureProfile(){
+    return project?{project:project.project.id,mode,active,tabs:[...openTabs]}:undefined;
+  }
+  async function restoreProfile(snapshot){
+    if(!project||!snapshot||snapshot.project!==project.project.id)return;
+    const valid=snapshot.tabs.filter(name=>project.files.includes(name));
+    const unsaved=openTabs.filter(name=>documents.has(name)&&documents.get(name).draft!==documents.get(name).saved);
+    openTabs=[...new Set([...valid,...unsaved])];
+    if(Object.hasOwn(modes,snapshot.mode))mode=snapshot.mode;
+    if(snapshot.active&&project.files.includes(snapshot.active))await selectFile(snapshot.active);
+    else{
+      if(active&&!openTabs.includes(active))openTabs.push(active);
+      remember();toolbar();fileExplorer();render();diagnostics();
+    }
+  }
+  return {open,captureProfile,restoreProfile};
 }

@@ -138,7 +138,7 @@ export async function auditPackages(raw) {
 }
 export function createCommand(
   file,
-  { settings, sourceControl, quality, orchestration, workflows, library, findRelease, runAutomation },
+  { settings, sourceControl, quality, orchestration, workflows, library, findRelease, runAutomation, notify=()=>{} },
 ) {
   const db = new DatabaseSync(file);
   migrate(db, 'Command center', [
@@ -211,7 +211,9 @@ export function createCommand(
                 name,
               ),
           );
-          save(id, 'scan', { ...scanSnapshot(snapshot), head: (await sourceControl.project(id)).head });
+          const report={...scanSnapshot(snapshot),head:(await sourceControl.project(id)).head};
+          save(id,'scan',report);
+          if(report.total>0)notify({type:'SECURITY_WARNING',key:id+':'+(report.head||report.at),resource:'security',resourceId:id,project:id});
         }
         if (b.action === 'npm') {
           if (b.confirm !== true) throw Error('Confirm sharing package names and versions with npm.');

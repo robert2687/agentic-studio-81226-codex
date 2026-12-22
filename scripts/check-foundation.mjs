@@ -20,6 +20,7 @@ const schemas = new Map([
   ['github.sqlite', 2],
   ['agents.sqlite', 1],
   ['quality.sqlite', 1],
+  ['notifications.sqlite', 1],
   ['command.sqlite', 1],
   ['technical.sqlite', 1],
   ['workflows.sqlite', 1],
@@ -61,7 +62,7 @@ async function launch(){
     processHandle.once('exit',code=>{clearTimeout(timer);reject(Error('Studio exited with code '+code));});
   });
   let cookie='';
-  return async function request(path,{method='GET',json,raw,headers={}}={},expected=200){
+  const request=async function request(path,{method='GET',json,raw,headers={}}={},expected=200){
     const body=raw??(json===undefined?undefined:JSON.stringify(json));
     const res=await fetch(base+path,{method,body,redirect:'manual',signal:AbortSignal.timeout(10_000),headers:{
       ...(cookie?{Cookie:cookie}:{}),...(body===undefined?{}:{'Content-Type':'application/json'}),...headers
@@ -75,6 +76,8 @@ async function launch(){
     if(expected===302)return res.headers.get('location');
     return res.text();
   };
+  request.events=signal=>fetch(base+'/api/notifications/stream',{headers:{Cookie:cookie},signal});
+  return request;
 }
 
 async function stop(){
@@ -109,7 +112,7 @@ try{
   assert.match(await api('/application-editor.js'),/mountApplicationEditor/);
   assert.ok((await api('/api/config')).routing.local);
   assert.ok((await api('/api/prompts/master-system')).content.length);
-  for(const endpoint of ['/api/settings','/api/github','/api/editor/projects','/api/quality']){
+  for(const endpoint of ['/api/settings','/api/github','/api/editor/projects','/api/quality','/api/notifications','/api/notifications/stream','/api/workspace/profiles','/api/workspace/onboarding','/api/studio/search?q=test']){
     assert.equal((await api(endpoint,{},401)).code,'session_required');
   }
   assert.equal((await api('/api/settings/session',{method:'POST',raw:'{ malformed'},400)).code,'invalid_json');
@@ -123,7 +126,31 @@ try{
   const workflows={...settings.automation.workflows,generate:true,build:true,tests:true};
   await api('/api/settings/automation',{method:'PUT',json:{workflows,approvals:settings.automation.approvals}});
   await api('/api/settings/general',{method:'PUT',json:{buildType:'full-stack',mode:'fast'}});
+  const initialSetup=await api('/api/workspace/onboarding');
+  if(initialSetup.progress.done||initialSetup.progress.step)await api('/api/workspace/onboarding',{method:'PATCH',json:{action:'restart'}});
+  await api('/api/workspace/onboarding',{method:'PATCH',json:{action:'next'}});
+  await api('/api/workspace/onboarding',{method:'PATCH',json:{action:'pause'}});
+  const profileName='Foundation '+Date.now();
+  const catalog=await api('/api/workspace/profiles',{method:'POST',json:{name:profileName,layout:{sidebarWidth:248,assistantShare:34,geometry:{terminal:{dockHeight:280}}}}},201);
+  const savedProfile=catalog.profiles.find(item=>item.name===profileName);
+  assert.ok(savedProfile);
+  await api('/api/workspace/profiles/'+savedProfile.id+'/activate',{method:'POST'});
+  const feed=new AbortController();
+  const stream=await api.events(AbortSignal.any([feed.signal,AbortSignal.timeout(15000)]));
+  assert.equal(stream.status,200);
+  assert.match(stream.headers.get('content-type'),/^text\/event-stream/);
+  const reader=stream.body.getReader();
+  const started=await reader.read();
+  assert.match(Buffer.from(started.value).toString(),/data:/);
   const generated=await release(api,{brief:'Build an inventory manager for the foundation smoke test.',mode:'fast',route:'local',buildType:'full-stack'});
+  const event=await reader.read();
+  assert.match(Buffer.from(event.value).toString(),/"changed":true/);
+  feed.abort();
+  const alerts=await api('/api/notifications');
+  const buildNotice=alerts.items.find(item=>item.type==='BUILD_COMPLETED'&&item.resourceId===generated.id);
+  assert.ok(buildNotice);
+  await api('/api/notifications/'+buildNotice.id+'/read',{method:'PATCH'});
+  assert.ok((await api('/api/notifications')).items.find(item=>item.id===buildNotice.id).read);
   assert.match(await api('/api/runs/'+generated.id+'/preview'),/data-preview/);
   assert.equal((await api('/api/runs/'+generated.id+'/zip')).subarray(0,2).toString(),'PK');
   const project=await api('/api/editor/run/'+generated.id,{method:'POST',json:{}});
@@ -172,6 +199,13 @@ try{
     await api('/api/settings/agents/'+role,{method:'PUT',json:{enabled:role==='planning',maxRequests:2,failure:'stop'}});
   }
   await api('/api/settings/routing/planning',{method:'PUT',json:{primary:model.id}});
+  assert.equal((await api('/api/settings/models/'+model.id+'/test',{method:'POST'})).status,'connected');
+  assert.ok((await api('/api/studio/search?q=smoke&category=Model')).results.some(item=>item.label==='Smoke planner'));
+  assert.ok((await api('/api/search/models?q=smoke')).results.some(item=>item.label==='Smoke planner'));
+  assert.ok((await api('/api/search?q=smoke')).results.some(item=>item.kind==='Model'));
+  assert.ok((await api('/api/search/files?q=index')).results.every(item=>item.kind==='File'));
+  await api('/api/search/invalid?q=smoke',{},404);
+  calls=0;
   const ai=await release(api,{brief:'Create a calculator using the configured planner.',mode:'fast',route:'agent',buildType:'prototype'});
   assert.equal(calls,1);
   assert.equal(ai.title,'Fixture Model Calculator');
@@ -230,6 +264,14 @@ try{
       assert.equal(db.prepare('PRAGMA quick_check(1)').get().quick_check,'ok',name+' integrity');
     }finally{db.close();}
   }
+  const persistedProfiles=await api('/api/workspace/profiles');
+  assert.equal(persistedProfiles.active,savedProfile.id);
+  assert.equal(persistedProfiles.profiles.find(item=>item.id===savedProfile.id).layout.geometry.terminal.dockHeight,280);
+  const persistedSetup=await api('/api/workspace/onboarding');
+  assert.equal(persistedSetup.progress.step,1);
+  assert.equal(persistedSetup.progress.paused,true);
+  assert.ok((await api('/api/notifications')).items.find(item=>item.id===buildNotice.id)?.read);
+  console.log('Verified live build notifications, read state, workspace layouts and paused setup after restart.');
   console.log('Verified startup and restart, existing routes and saved data, Settings, editor persistence, release testing, built-in generation, and an approved model handoff through a loopback Ollama fixture.');
   console.log('Existing releases reopened:',existing.length,'Existing editable projects reopened:',projects.length);
 }finally{

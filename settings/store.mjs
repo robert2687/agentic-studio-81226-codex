@@ -62,7 +62,7 @@ const compatible=(model,role)=>model.type!=='embeddings' &&
   (role!=='coding'||['code','reasoning','chat','multimodal'].includes(model.type));
 const day=date=>date.toISOString().slice(0,10);
 
-export function createSettings(filename) {
+export function createSettings(filename,{notify=()=>{}}={}) {
   const db=new DatabaseSync(filename);
   try{migrate(db,'Settings',[`
     CREATE TABLE IF NOT EXISTS configuration (kind TEXT NOT NULL,id TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(kind,id));
@@ -386,6 +386,7 @@ export function createSettings(filename) {
     const report={...result,time:stamp(),latency:Date.now()-started};
     const latest=get(kind,id);
     if(latest && JSON.stringify(latest)===JSON.stringify(target)) put(kind,id,{...latest,test:report,...(report.status==='connected'?{lastSuccess:report.time}:{}),...(discovered?{discovered}:{})});
+    if(report.status!=='connected')notify({type:model?'AI_MODEL_UNAVAILABLE':'AI_PROVIDER_CONNECTION_FAILED',key:id+':'+report.time,resource:model?'model':'provider',resourceId:id});
     return report;
   }
   function deleteConfig(kind,id) {
@@ -465,7 +466,13 @@ export function createSettings(filename) {
       }
       if(config.fallback===false) break;
     }
-    if(failure) throw new Error(safeStatus(failure).message);
+    if(failure){
+      if(['timeout','unavailable','missing','auth'].includes(safeStatus(failure).status)){
+        const model=matched[0]?.model?.id;
+        notify({type:'AI_MODEL_UNAVAILABLE',key:(model??agent)+':'+Math.floor(Date.now()/300_000),resource:'model',resourceId:model});
+      }
+      throw new Error(safeStatus(failure).message);
+    }
     return null;
   }
   function usage(search) {
@@ -529,5 +536,5 @@ export function createSettings(filename) {
       count(data?.usage?.prompt_tokens??data?.prompt_eval_count),count(data?.usage?.completion_tokens??data?.eval_count),
       null,latency,null,release??null,null);
   }
-  return {recordLegacy,ledger:since=>ledgerRows.all(since),view,choices,vision,invoke,hasRoute,allowsFallback,usage,agentProfile,agentSave,general,generalSave,automation,automationSave,enforceApproval,enforceWorkflow,backup,restoreBackup,diagnostics,audit,providerSave,modelSave,routeSave,profileSave,testConnection,testDraft,deleteConfig,duplicateModel,credentials,authorize,profile,close:()=>db.close()};
+  return {workspaceGet:id=>get('workspace',id),workspacePut:(id,value)=>put('workspace',id,value),recordLegacy,ledger:since=>ledgerRows.all(since),view,choices,vision,invoke,hasRoute,allowsFallback,usage,agentProfile,agentSave,general,generalSave,automation,automationSave,enforceApproval,enforceWorkflow,backup,restoreBackup,diagnostics,audit,providerSave,modelSave,routeSave,profileSave,testConnection,testDraft,deleteConfig,duplicateModel,credentials,authorize,profile,close:()=>db.close()};
 }

@@ -1,3 +1,7 @@
+import { searchRoutes } from './src/services/workspace/search-routes.mjs';
+import { createNotifications } from './src/services/workspace/notifications.mjs';
+import { workspaceSettings } from './src/services/workspace/settings.mjs';
+import { workspaceRoutes } from './src/services/workspace/routes.mjs';
 import { studioDashboard } from './src/services/api/dashboard.mjs';
 import { createCommand } from './platform/command.mjs';
 import { createWorkflows } from './workflows/store.mjs';
@@ -37,18 +41,33 @@ const active=new Map();
 const assets={'/command.js':['command.js','text/javascript'],'/workflows.js':['workflows.js','text/javascript'],'/library.js':['library.js','text/javascript'],'/':['index.html','text/html'], '/styles.css':['styles.css','text/css'], '/app.js':['app.js','text/javascript'], '/settings.js':['settings.js','text/javascript'], '/workspace.js':['workspace.js','text/javascript'], '/github.js':['github.js','text/javascript'], '/git-diff.js':['git-diff.js','text/javascript'],'/appearance.js':['appearance.js','text/javascript'],'/application-editor.js':['application-editor.js','text/javascript'],'/orchestration.js':['orchestration.js','text/javascript'],'/quality.js':['quality.js','text/javascript'],'/technical.js':['technical.js','text/javascript']};
 await mkdir(dir,{recursive:true,mode:0o700});
 const settingsFile=fileURLToPath(new URL('settings.sqlite',dir));
-const settings=createSettings(settingsFile);
+const settings=createSettings(settingsFile,{notify});
+const notificationsFile=fileURLToPath(new URL('notifications.sqlite',dir));
+const notifications=createNotifications(notificationsFile,{
+  getPreferences:()=>settings.workspaceGet('notifications'),
+  writePreferences:value=>settings.workspacePut('notifications',value)
+});
+await chmod(notificationsFile,0o600);
+function notify(event){
+  try{notifications.record(event);}
+  catch{console.error('Studio could not record a notification.');}
+}
+const profiles=workspaceSettings({get:settings.workspaceGet,put:settings.workspacePut});
 await chmod(settingsFile,0o600);
 const audit=sqliteAuditSink(settings);
 const runAutomation=releaseWorkflows({findRun:id=>saved.get(id),checkRelease:inspectRelease,enforceWorkflow:settings.enforceWorkflow});
 const settingsApi=settingsRoutes(settings,send,readJsonObject,{runAutomation});
-const sourceControl=await createSourceControl({dir:fileURLToPath(dir),buildFiles:id=>{const run=saved.get(id);return run?.status==='completed'?run.files:null;},settings,runInfo:id=>saved.get(id)});
+const sourceControl=await createSourceControl({dir:fileURLToPath(dir),buildFiles:id=>{const run=saved.get(id);return run?.status==='completed'?run.files:null;},settings,runInfo:id=>saved.get(id),notify});
+const workspaceApi=workspaceRoutes({authorized:settingsApi.authorized,notifications,profiles,settings,sourceControl});
 const editorApi=editorRoutes(sourceControl,{authorized:settingsApi.authorized,send,readBody:readJsonObject});
 const githubApi=sourceControlRoutes(sourceControl,{authorized:settingsApi.authorized,send,readBody:readJsonObject});
 for(const name of (await readdir(dir)).filter(name=>/^[\da-f-]{36}\.json$/.test(name))) {
   try {
     const run=JSON.parse(await readFile(new URL(name,dir),'utf8'));
-    if(run.status==='running'){run.status='interrupted';run.events.push({time:new Date().toISOString(),text:'The studio restarted during this run.'});}
+    if(run.status==='running'){
+      run.status='interrupted';run.events.push({time:new Date().toISOString(),text:'The studio restarted during this run.'});
+      notify({type:'SYSTEM_INFORMATION',key:run.id,resource:'build',resourceId:run.id});
+    }
     if(run.spec?.kind==='tracker' && run.files) run.files=updateTrackerStorage(run.files,run.id);
     saved.set(run.id,run);
   } catch(error) { console.error('Could not read run',name,error.message); }
@@ -82,14 +101,17 @@ async function startBuild(details,parentSignal){
   const completion=execute(run,signal,settings).then(()=>{
     if(run.status==='failed')recordQuality({source:'build',execution:run.id,message:run.events.at(-1)?.text??'Application build failed.',
       stack:run.events.slice(-8).map(event=>event.text).join('\n')});
-    return persist(run);
+    return persist(run).then(()=>{
+      if(['completed','failed'].includes(run.status))notify({type:run.status==='completed'?'BUILD_COMPLETED':'BUILD_FAILED',
+        key:run.id,resource:'build',resourceId:run.id});
+    });
   }).finally(()=>active.delete(run.id));
   completion.catch(error=>console.error('Run persistence failed',error.message));
   return {run,completion};
 }
 
 const qualityFile=fileURLToPath(new URL('quality.sqlite',dir));
-const quality=createQuality(qualityFile,{sourceControl,runner:dockerRunner(),findRelease:id=>saved.get(id),runAutomation,models:settings.choices});
+const quality=createQuality(qualityFile,{sourceControl,runner:dockerRunner(),findRelease:id=>saved.get(id),runAutomation,models:settings.choices,notify});
 await chmod(qualityFile,0o600);
 function recordQuality(event){
   try{quality.record(event);}
@@ -106,7 +128,7 @@ const library=createLibrary(libraryFile,{settings,projects:()=>sourceControl.sta
   agents:()=>orchestration.overview().agents});
 await chmod(libraryFile,0o600);
 const orchestrationFile=fileURLToPath(new URL('agents.sqlite',dir));
-const orchestration=createOrchestration(orchestrationFile,{pin:library.pin,models:settings.choices,onFailure:recordQuality,runners:taskTools({
+const orchestration=createOrchestration(orchestrationFile,{pin:library.pin,models:settings.choices,onFailure:recordQuality,notify,runners:taskTools({
   library,settings,sourceControl,runAutomation,build:async({brief,buildType},signal)=>{
     settings.enforceWorkflow('generate');
     const {run,completion}=await startBuild(normalize({brief,buildType,mode:'fast',route:'local'},settings),signal);
@@ -129,20 +151,22 @@ const technicalApi=technicalRoutes({authorized:settingsApi.authorized,store:tech
 
 const workflowFile=fileURLToPath(new URL('workflows.sqlite',dir));
 const workflows=createWorkflows(workflowFile,{settings,sourceControl,orchestration,library,releases:completedReleases,
-  findRelease:id=>saved.get(id),checkRelease:runAutomation,adapters:await targets()});
+  findRelease:id=>saved.get(id),checkRelease:runAutomation,notify,adapters:await targets()});
 await chmod(workflowFile,0o600);
 
 const commandFile=fileURLToPath(new URL('command.sqlite',dir));
-const command=createCommand(commandFile,{settings,sourceControl,quality,orchestration,workflows,library,findRelease:id=>saved.get(id),runAutomation});
+const command=createCommand(commandFile,{settings,sourceControl,quality,orchestration,workflows,library,findRelease:id=>saved.get(id),runAutomation,notify});
 await chmod(commandFile,0o600);
 
 const studioModules=new Set([
   'app/AppShell.js','app/AppRouter.js','app/AppProviders.js',
-  'services/api/request.js','services/auth/localSession.js','services/persistence/browserStorage.js',
+  'services/api/request.js','services/api/search.js','services/auth/localSession.js','services/persistence/browserStorage.js',
   'components/ui/elements.js','components/dashboard/Dashboard.js','components/settings/destinations.js',
   'components/navigation/CommandPalette.js','components/navigation/commands.js','components/workspace/StatusBar.js',
   'features/projects/projects.js','features/github/repositories.js','features/agents/agents.js',
   'features/models/usage.js','features/runtime/runtime.js','features/diagnostics/health.js',
+  'features/workspace/profiles.js','features/workspace/WorkspaceProfiles.js','features/notifications/catalog.js',
+  'features/notifications/NotificationCenter.js','features/onboarding/SetupWizard.js',
   'styles/tokens/index.css','styles/themes/studio.css','styles/globals/studio.css'
 ]);
 const dashboard=studioDashboard({sourceControl,settings,orchestration,workflows,command,runs:()=>[...saved.values()]
@@ -154,6 +178,7 @@ async function boundedDashboard(operation){
   dashboardRequests++;
   try{return await operation();}finally{dashboardRequests--;}
 }
+const searchApi=searchRoutes({authorized:settingsApi.authorized,search:dashboard.search,bounded:boundedDashboard});
 const appPolicy={'Content-Security-Policy':"default-src 'self'; style-src 'self'; img-src 'self' data: https://avatars.githubusercontent.com; frame-src 'self' about:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"};
 
 const server=http.createServer(async(req,res)=>{
@@ -176,16 +201,14 @@ const server=http.createServer(async(req,res)=>{
         recordQuality({source:'api',...context,message:req.method+' /api/'+namespace+' returned HTTP '+res.statusCode+'.'});
       }
     });
+    if(/^\/api\/(?:notifications|workspace)(?:\/|$)/.test(path))return await workspaceApi(req,res,url);
     if(req.method==='GET'&&path==='/api/studio/runtime')return send(res,200,{status:'ok',builds:active.size});
+    if(req.method==='GET'&&(path==='/api/studio/search'||/^\/api\/search(?:\/|$)/.test(path)))return await searchApi(req,res,url);
     if(path.startsWith('/api/studio/')){
       requireSession(req,settingsApi.authorized,'Open Settings to unlock the Studio workspace.');
       if(req.method==='GET'&&path==='/api/studio/dashboard'){
         const requested=Number(url.searchParams.get('days'));
         return send(res,200,await boundedDashboard(()=>dashboard.overview([1,7,30,90].includes(requested)?requested:7)));
-      }
-      if(req.method==='GET'&&path==='/api/studio/search'){
-        const query=url.searchParams.get('q')?.trim()??'';
-        return send(res,200,query.length>=2&&query.length<=100?await boundedDashboard(()=>dashboard.search(query)):{results:[]});
       }
       const project=/^\/api\/studio\/project\/([a-f0-9-]{36})$/.exec(path);
       if(project&&req.method==='GET')return send(res,200,await boundedDashboard(()=>dashboard.detail(project[1])));

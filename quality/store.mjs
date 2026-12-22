@@ -13,7 +13,7 @@ const decode=row=>row?JSON.parse(row.data):null;
 const timestamp=()=>new Date().toISOString();
 const validId=value=>typeof value==='string'&&projectId.test(value);
 
-export function createQuality(filename,{sourceControl,runner,findRelease,runAutomation,models}){
+export function createQuality(filename,{sourceControl,runner,findRelease,runAutomation,models,notify=()=>{}}){
   const db=new DatabaseSync(filename);
   try{
     migrate(db,'Quality',[`
@@ -61,7 +61,10 @@ export function createQuality(filename,{sourceControl,runner,findRelease,runAuto
   }
 
   function save(run){
-    writeRun.run(run.id,run.project,run.status,run.created,JSON.stringify(run));return run;
+    writeRun.run(run.id,run.project,run.status,run.created,JSON.stringify(run));
+    if(['PASSED','FAILED'].includes(run.status))notify({type:run.status==='PASSED'?'TASK_COMPLETED':'TASK_FAILED',
+      key:run.id,resource:'tests',resourceId:run.id,project:run.project});
+    return run;
   }
   function runById(id){
     const run=validId(id)&&decode(readRun.get(id));

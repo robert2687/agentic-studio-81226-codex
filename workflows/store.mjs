@@ -97,7 +97,7 @@ export function validate(graph) {
 }
 export function createWorkflows(
   file,
-  { settings, sourceControl, orchestration, library, releases, findRelease, checkRelease, adapters },
+  { settings, sourceControl, orchestration, library, releases, findRelease, checkRelease, adapters, notify=()=>{} },
 ) {
   const db = new DatabaseSync(file);
   migrate(db, 'Workflows', [
@@ -109,8 +109,15 @@ export function createWorkflows(
   const tools = extensions(db),
     active = new Map(),
     controllers = new Map();
-  const persist = (run) =>
-    db.prepare('INSERT OR REPLACE INTO executions VALUES(?,?)').run(run.id, JSON.stringify(run));
+  const writeExecution=db.prepare('INSERT OR REPLACE INTO executions VALUES(?,?)');
+  const persist=run=>{
+    writeExecution.run(run.id,JSON.stringify(run));
+    for(const node of run.nodes){
+      if(node.type!=='Deployment'||!['completed','failed'].includes(node.status))continue;
+      notify({type:node.status==='completed'?'DEPLOYMENT_COMPLETED':'DEPLOYMENT_FAILED',
+        key:run.id+':'+node.key,resource:'workflow',resourceId:run.id});
+    }
+  };
   const read = (id) => decode(db.prepare('SELECT data FROM executions WHERE id=?').get(uid(id)));
   const graph = (id) => decode(db.prepare('SELECT data FROM graphs WHERE id=?').get(uid(id)));
   const all = () => db.prepare('SELECT data FROM graphs ORDER BY rowid DESC').all().map(decode);

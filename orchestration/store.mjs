@@ -10,7 +10,7 @@ const roleNames=new Set(templates.map(template=>template.routeRole));
 const maxActiveRuns=12;
 const maxTasks=16;
 
-export function createOrchestration(filename,{models,runners,pin=()=>({}),concurrency=4,onFailure=()=>{}}){
+export function createOrchestration(filename,{models,runners,pin=()=>({}),concurrency=4,onFailure=()=>{},notify=()=>{}}){
   const db=new DatabaseSync(filename);
   try{
     migrate(db,'Orchestration',[`
@@ -47,8 +47,18 @@ export function createOrchestration(filename,{models,runners,pin=()=>({}),concur
   const tasks=id=>listTasks.all(id).map(decode);
   const taskFor=(id,run)=>{const value=decode(getTask.get(id,run));if(!value)throw missing('Task not found.');return value;};
   const saveAgent=value=>{writeAgent.run(value.id,JSON.stringify(value));return value;};
-  const saveRun=value=>{writeRun.run(value.id,value.status,value.created,JSON.stringify(value));return value;};
-  const saveTask=value=>{writeTask.run(value.id,value.run,value.status,JSON.stringify(value));return value;};
+  const saveRun=value=>{
+    writeRun.run(value.id,value.status,value.created,JSON.stringify(value));
+    if(value.status==='COMPLETED')notify({type:'AGENT_EXECUTION_COMPLETED',key:value.id,resource:'agent',resourceId:value.id});
+    return value;
+  };
+  const taskNotices={WAITING_APPROVAL:'AGENT_APPROVAL_REQUIRED',COMPLETED:'TASK_COMPLETED',FAILED:'TASK_FAILED'};
+  const saveTask=value=>{
+    writeTask.run(value.id,value.run,value.status,JSON.stringify(value));
+    if(Object.hasOwn(taskNotices,value.status))notify({type:taskNotices[value.status],key:value.id,resource:'agent',
+      resourceId:value.run,project:value.input?.project});
+    return value;
+  };
 
   function transaction(operation){
     db.exec('BEGIN IMMEDIATE');

@@ -1,9 +1,9 @@
 import { mountCommandPalette } from '../components/navigation/CommandPalette.js';
 import { mountStatusBar } from '../components/workspace/StatusBar.js';
 
-export function mountAppShell({run}){
+export function mountAppShell({run,profiles,icons}){
   const get=id=>document.getElementById(id);
-  const palette=mountCommandPalette({run});
+  const palette=mountCommandPalette({run,profiles,icons});
   const drawer=get('mobile-navigation');
   const sidebar=get('app-sidebar');
   const media=matchMedia('(max-width: 760px)');
@@ -26,9 +26,17 @@ export function mountAppShell({run}){
   const observer=new MutationObserver(()=>{if(sidebar.hidden&&open)paint(false,true);});
   observer.observe(sidebar,{attributes:true,attributeFilter:['hidden']});
   get('global-search').onclick=()=>palette.open();
+  const shortcuts=['standard','developer','debugging','design','ai-orchestration','github','focus'];
   document.addEventListener('keydown',event=>{
-    if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'){
-      event.preventDefault();paint(false);palette.open();
+    const modified=event.metaKey||event.ctrlKey;
+    if(modified&&(event.key.toLowerCase()==='k'||event.shiftKey&&event.key.toLowerCase()==='p')){
+      event.preventDefault();paint(false);palette.open(event.key.toLowerCase()==='p');
+    }else if(modified&&event.shiftKey&&/^Digit[1-7]$/.test(event.code)){
+      event.preventDefault();
+      const id=shortcuts[Number(event.code.at(-1))-1];
+      profiles.activate(id).then(()=>{
+        get('workspace-profile-status').textContent=get('workspace-profile-label').textContent+' profile applied.';
+      }).catch(error=>{get('workspace-profile-status').textContent=error.message;});
     }else if(event.key==='Escape'&&open){event.preventDefault();paint(false,true);}
     else if(event.key==='Tab'&&open){
       const controls=[...sidebar.querySelectorAll('a[href],button:not(:disabled)')].filter(node=>node.getClientRects().length);

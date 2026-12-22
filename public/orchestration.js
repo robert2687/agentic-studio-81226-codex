@@ -476,6 +476,10 @@ export function mountOrchestration(root,{openSettings}){
     active=true;
     if(target?.section==='agents'){tab='agents';focusAgent=target.id;}
     if(target?.section==='runs'){tab='runs';selected=target.id;}
+    if(target?.section==='new'){
+      tab='compose';
+      draft??={title:'',confirmModel:false,tasks:[newTask()]};
+    }
     if(!state)announce('Loading orchestration…');
     refresh({authorize:true});
     clearInterval(timer);

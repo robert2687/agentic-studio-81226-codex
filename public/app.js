@@ -1,3 +1,6 @@
+import { createProfileController, mountWorkspaceMenu, workspaceProfilesPanel } from '/src/features/workspace/WorkspaceProfiles.js';
+import { mountNotificationCenter, notificationPreferencesPanel } from '/src/features/notifications/NotificationCenter.js';
+import { mountSetupWizard } from '/src/features/onboarding/SetupWizard.js';
 import { mountAppShell } from '/src/app/AppShell.js';
 import { storage } from '/src/app/AppProviders.js';
 import { navRoute, projectId as runIdPattern, resolveRoute, routeNames as names } from '/src/app/AppRouter.js';
@@ -8,6 +11,7 @@ import { mountWorkspace } from './workspace.js';
 import { mountSourceControl, openCloneDialog } from './github.js';
 
 const paths={
+  bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-2 7.5-2 9h16c0-1.5-2-2-2-9m-8 12a2 2 0 0 0 4 0"/>',
   menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
   search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
   help:'<circle cx="12" cy="12" r="9"/><path d="M9 10a3 3 0 1 1 4 2.8c-.7.4-1 1-1 1.7m0 2.5h.01"/>',
@@ -63,12 +67,6 @@ function paintIcons(root=document){
   });
 }
 paintIcons();
-const shell=mountAppShell({run:route=>{
-  if(route==='clone')openRepositoryClone();
-  else if(route==='source')openSourceControl(activeProject);
-  else navigate(route);
-}});
-document.getElementById('status-git').onclick=()=>openSourceControl(activeProject);
 document.querySelector('.studio-skip').onclick=event=>{event.preventDefault();$('studio-main').focus();};
 let activeProject;
 const navButtons=[...document.querySelectorAll('.nav')];
@@ -76,10 +74,34 @@ for(const button of navButtons) button.setAttribute('aria-label',button.textCont
 initAppearance(storage);
 const workspace=mountWorkspace({storage,onOpenSettings:()=>navigate('settings'),onOpenProjects:()=>navigate('history')});
 workspace.onNavigateHome(()=>navigate('studio'));
+const profiles=createProfileController(workspace,{captureEditor:()=>applicationEditor.captureProfile(),restoreEditor:layout=>applicationEditor.restoreProfile(layout)});
+function workspaceCommand(route){
+  if(route==='clone')openRepositoryClone();
+  else if(route==='source'||route.startsWith('source/'))openSourceControl(route.split('/')[1]||activeProject);
+  else if(route==='notifications')notificationCenter.open();
+  else if(route==='setup')setupWizard.open();
+  else if(route.startsWith('profile/'))profiles.activate(route.slice(8)).then(()=>{
+    $('workspace-profile-status').textContent=$('workspace-profile-label').textContent+' profile applied.';
+  }).catch(error=>modalError(error));
+  else navigate(route);
+}
+const shell=mountAppShell({run:workspaceCommand,profiles,icons:paintIcons});
+const setupWizard=mountSetupWizard({run:workspaceCommand,profiles,refreshModels:async()=>{
+  config=await get('config');route=null;storage.write('agentic-route','');syncModelChoices();
+}});
+const notificationCenter=mountNotificationCenter({run:workspaceCommand,icons:paintIcons});
+mountWorkspaceMenu(profiles);
+$('workspace-setup').onclick=()=>{
+  $('workspace-setup').closest('details').open=false;
+  setupWizard.open();
+};
+$('status-git').onclick=()=>openSourceControl(activeProject);
+document.addEventListener('studio:session',()=>profiles.initialize().catch(()=>{}));
+
 
 
 let config,run,poll,attachments=[];
-let route=storage.read('agentic-route');
+let route=storage.read('agentic-route')||null;
 let settingsPanel,sourceControlPanel;
 function syncModelChoices(){
   const requestedDefault=config.defaultRoute&&!['local','agent'].includes(config.defaultRoute)?'model:'+config.defaultRoute:config.defaultRoute;
@@ -280,7 +302,7 @@ async function view(name,id,initial){
   currentView=navigation;
   workspace.setView(name);
   shell.route();
-  activeProject=name==='application'&&id?.[0]==='project'?id[1]:['command','quality','technical'].includes(name)?id:undefined;
+  activeProject=name==='application'&&id?.[0]==='project'?id[1]:['command','quality','technical'].includes(name)?id?.project??id:undefined;
   shell.status.context(activeProject);
   if(name!=='home')dashboardPanel?.close();
   if(name!=='orchestration')orchestrationPanel?.close();
@@ -322,6 +344,7 @@ async function view(name,id,initial){
       if(currentView!==navigation)return;
       dashboardPanel??=mountDashboard($('dashboard-root'),{run:route=>route==='clone'?openRepositoryClone():navigate(route),icons:paintIcons});
       dashboardPanel.open();
+      setupWizard.firstRun();
     }catch(error){if(currentView===navigation)$('dashboard-root').textContent=error.message;}
   }
   if(name==='history'){
@@ -340,7 +363,7 @@ async function view(name,id,initial){
   if(name==='application'){
     const [type,project,file]=id??[];
     if(!project)return navigate('history');
-    applicationEditor.open(type,project,file);
+    await applicationEditor.open(type,project,file);
   }
   if(name==='orchestration'){
     try{
@@ -357,7 +380,7 @@ async function view(name,id,initial){
       const {mountQuality}=await import('./quality.js');
       if(currentView!==navigation)return;
       qualityPanel??=mountQuality($('quality-body'),{openSettings:()=>navigate('settings')});
-      qualityPanel.open(id);
+      qualityPanel.open(id?.project??id,id?.run);
     }catch{
       if(currentView===navigation)$('quality-body').textContent='Testing could not load. Restart local Studio after installing the update.';
     }
@@ -383,7 +406,7 @@ async function view(name,id,initial){
       const {mountWorkflows}=await import('./workflows.js');
       if(currentView!==navigation)return;
       workflowPanel??=mountWorkflows($('flow-body'));
-      await workflowPanel.open(id);
+      await workflowPanel.open(id?.section??id,id?.run);
     }catch(error){$('flow-body').textContent=error.message;workflowPanel=undefined;}
   }
   if(name==='library' && config){
@@ -410,7 +433,7 @@ async function view(name,id,initial){
       config=await get('config');
       if(!savedDraft&&config.general){$('mode').value=config.general.mode;$('build-type').value=config.general.buildType;}
       syncModelChoices();
-    },workspace,{section:github?'integrations':modelRegistry?'models':section,notice,githubView,getRun:()=>run,openHome:()=>navigate('studio'),openProject:id=>openSourceControl(id),editProject:id=>navigate('edit/project/'+id)});
+    },workspace,{openSetup:()=>setupWizard.open(),profilesPanel:()=>workspaceProfilesPanel(profiles),notificationPreferencesPanel,section:github?'integrations':modelRegistry?'models':section,notice,githubView,getRun:()=>run,openHome:()=>navigate('studio'),openProject:id=>openSourceControl(id),editProject:id=>navigate('edit/project/'+id)});
     else if(github) settingsPanel.open('integrations',notice,githubView);
     else if(modelRegistry) settingsPanel.open('models');
     else if(section) settingsPanel.open(section);
@@ -752,6 +775,8 @@ try{
   $('start').disabled=false;
   screen();
   await locationView();
+  profiles.initialize().catch(()=>{});
+  notificationCenter.connect();
   if(workspace.isOpen('source-control')) openSourceControl(undefined,false);
 }catch(error){
   $('connection').textContent='Runtime unreachable';

@@ -101,7 +101,7 @@ async function exchange(parameters){
   return {token:data.access_token,refresh:data.refresh_token??null,expires:data.expires_in?Date.now()+1000*data.expires_in:null};
 }
 
-export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>null}){
+export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>null,notify=()=>{}}){
   const root=join(dir,'git-projects');
   await mkdir(root,{recursive:true,mode:0o700});
   await ensureCloneRoot(root);
@@ -118,6 +118,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
     CREATE TABLE IF NOT EXISTS editor_snapshots (project TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, created TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(project,id));
   `]);}catch(error){db.close();throw error;}
   const key=credentialKey(),authorizations=new Map(),refreshing=new Map(),locks=new Set();
+  const repositoryIndex=new Map();
   const accountRow=db.prepare('SELECT * FROM github_accounts WHERE id=?');
   const allAccounts=db.prepare('SELECT profile FROM github_accounts ORDER BY id');
   const storeAccount=db.prepare('INSERT INTO github_accounts VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET profile=excluded.profile,credential=excluded.credential');
@@ -173,6 +174,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
     if(!key) throw Error('Configure STUDIO_CREDENTIAL_KEY before connecting an account.');
     const profile=identity(await github('/user',credential.token));
     if(expected&&expected!==profile.id) throw Error('Reconnect using the original GitHub account.');
+    repositoryIndex.delete(profile.id);
     const previous=accountRow.get(profile.id);
     const info={...(previous?JSON.parse(previous.profile):{}),...profile,type,status:'connected',authenticatedAt:now()};
     storeAccount.run(profile.id,JSON.stringify(info),encrypted(key,profile.id,credential));
@@ -214,6 +216,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
   }
   async function repoList(id){
     const account=JSON.parse(usingAccount(id).profile),token=await getToken(id);
+    const credential=usingAccount(id).credential;
     let list,organizations=[];
     if(account.type==='app'){
       const installs=await pages('/user/installations',token,'installations');
@@ -228,7 +231,9 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
     const result=[...new Map(list.map(value=>[value.id,repository(value)])).values()];
     organizations=[...new Set([...organizations,...result.filter(repo=>repo.organization).map(repo=>repo.owner)])];
     const synchronizedAt=now();
+    if(accountRow.get(id)?.credential!==credential)throw new GitHubError(409,'The GitHub account changed during synchronization. Try again.');
     updateProfile(id,{organizations,synchronizedAt,status:'connected'});
+    repositoryIndex.set(id,result.map(item=>item.fullName).slice(0,2000));
     return {repositories:result,synchronizedAt,organizations};
   }
   async function describe(account,name,withCommit=false){
@@ -259,7 +264,11 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
     try{return await fn();}
     finally{locks.delete(id);}
   }
-  const clones=createCloneManager({root,save,authenticate:async({account,repository:repo},signal)=>{
+  const clones=createCloneManager({root,save:project=>{
+    const saved=save(project);
+    notify({type:'GITHUB_SYNC_COMPLETED',key:project.id+':clone',resource:'github',resourceId:project.id,project:project.id});
+    return saved;
+  },authenticate:async({account,repository:repo},signal)=>{
     const token=await getToken(account);
     signal.throwIfAborted();
     try{return {remote:repository(await github('/repos/'+repo,token,{signal})),token};}
@@ -382,6 +391,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
       await gitAction(cwd,'push',{destination},{remote,token});
       save({...project,remote:actual,synchronizedAt:now()});
       const result=await inspect(cwd);
+      notify({type:'GITHUB_SYNC_COMPLETED',key:id+':publish:'+result.head,resource:'github',resourceId:id,project:id});
       return {head:result.head,branch:destination,url:actual.url+'/commit/'+result.head};
     });
   }
@@ -406,8 +416,18 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
       const identity=project.account&&accountRow.get(project.account);
       const profile=identity?JSON.parse(identity.profile):null;
       const author=profile?{name:profile.login,email:profile.id+'+'+profile.login+'@users.noreply.github.com'}:undefined;
-      await gitAction(cwd,name,body,{remote,token,author});
-      if(network) save({...get(id),synchronizedAt:now()});
+      try{await gitAction(cwd,name,body,{remote,token,author});}
+      catch(error){
+        if(name==='pull'&&/fast[- ]forward|commit or move|would be overwritten|conflict/i.test(error.message)){
+          notify({type:'GITHUB_SYNC_CONFLICT',key:id+':'+Math.floor(Date.now()/60_000),resource:'github',resourceId:id,project:id});
+        }
+        throw error;
+      }
+      if(network){
+        const at=now();
+        save({...get(id),synchronizedAt:at});
+        notify({type:'GITHUB_SYNC_COMPLETED',key:id+':'+name+':'+at,resource:'github',resourceId:id,project:id});
+      }
       return {project:get(id),...await inspect(cwd)};
     });
   }
@@ -485,7 +505,8 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
       return results.map(a=>({number:a.number,severity:a.security_advisory?.severity,package:a.dependency?.package?.name}));
     },
     editor,openRunProject,clones,projectCatalog:projects,manageProject,createStarter:(name,files)=>createProject({name},files),
-    status,startOAuth,finishOAuth,connectToken,disconnect:id=>{if(!dropAccount.run(id).changes)throw Error('GitHub account not found.');},
+    status,startOAuth,finishOAuth,connectToken,searchRepositories:()=>accounts().filter(item=>item.status==='connected').flatMap(item=>repositoryIndex.get(item.id)??[]),
+    disconnect:id=>{if(!dropAccount.run(id).changes)throw Error('GitHub account not found.');repositoryIndex.delete(id);},
     repoList,describe,createRepo,createProject,projectRemote,action,suggest,syncBuild,listPulls,pullDetails,listActions,createPull,reviewPull,publish,
     publishPreview:id=>publishPreview(path(get(id).id)),
     project:async id=>({project:get(id),...await inspect(path(id))}),

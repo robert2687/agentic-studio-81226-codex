@@ -1,6 +1,5 @@
 import { HttpProblem } from '../../../platform/http.mjs';
-import { editableName } from '../../../editor/validation.mjs';
-import { editFileRoute } from '../../features/editor/fileRoute.js';
+import { createSearchService } from '../workspace/search.mjs';
 import { projectId } from '../../app/AppRouter.js';
 
 const day=86_400_000;
@@ -91,23 +90,5 @@ export function studioDashboard({sourceControl,settings,orchestration,workflows,
         row('Local runtime','PASSED',new Date().toISOString())
       ]};
   }
-  async function search(query){
-    const q=query.toLowerCase();
-    const projects=recent(), matches=value=>value?.toLowerCase().includes(q);
-    const results=[];
-    function add(label,route,kind){results.push({label,route,kind});}
-    for(const project of projects.filter(p=>matches(p.name)).slice(0,5))add(project.name,'edit/project/'+project.id,'Project');
-    for(const project of projects.filter(p=>matches(p.remote?.fullName)).slice(0,5))add(project.remote.fullName,'settings/github/repositories','Repository');
-    for(const agent of orchestration.overview().agents.filter(a=>matches(a.name)).slice(0,5))add(agent.name,'orchestration/agents/'+agent.id,'Agent');
-    const eligible=[...projects.filter(p=>matches(p.name)),...projects.filter(p=>!matches(p.name))].slice(0,10);
-    for(const project of eligible){
-      if(results.length>=18)break;
-      const paths=await sourceControl.listFiles(project.id).catch(()=>[]);
-      for(const path of paths.filter(path=>editableName(path)&&matches(path)).slice(0,3)){
-        add(project.name+' / '+path,editFileRoute(project.id,path),'File');
-      }
-    }
-    return {results:results.slice(0,18)};
-  }
-  return {overview,detail,search};
+  return {overview,detail,search:createSearchService({sourceControl,settings,orchestration})};
 }

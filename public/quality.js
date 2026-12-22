@@ -297,10 +297,11 @@ export function mountQuality(root,{openSettings}){
       ...(project?[link('Edit Application','#edit/project/'+project)]:[]),button('Refresh',control=>operation(control,()=>load()))));
     body.replaceChildren(...(page==='testing'?dashboard():events()));
   }
-  function open(id=''){
+  function open(id='',requestedRun){
     visible=true;
     if(!data)announce('Loading Testing & Debugging…');
     if(id&&project!==id){project=id;runId='';selected.clear();}
+    if(requestedRun){runId=requestedRun;page='testing';}
     load({authorize:true});
     clearInterval(timer);
     timer=setInterval(()=>{if(visible&&!pending&&!modal.open)load({quiet:true});},2500);

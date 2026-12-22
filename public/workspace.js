@@ -443,6 +443,15 @@ export function mountWorkspace({storage,onOpenSettings,onOpenProjects}){
       }
       paint();return save();
     },
+    captureProfile:()=>({geometry:structuredClone(geometry),sidebarWidth,assistantShare,density:prefs.density,scale:prefs.scale}),
+    restoreProfile(layout){
+      initial('custom');applyGeometry(layout);
+      Object.assign(prefs,cleanPreferences({preset:'custom',density:layout.density,scale:layout.scale}));
+      if(!prefs.floating)for(const state of Object.values(geometry)){
+        for(const key of ['mode','previous','returnMode'])if(state[key]==='floating')state[key]='docked';
+      }
+      paint();return save();
+    },
     layouts:()=>[...namedLayouts.keys()],
     saveLayout(value){
       const name=value.trim();

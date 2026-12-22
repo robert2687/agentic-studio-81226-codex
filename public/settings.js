@@ -13,6 +13,7 @@ const sections={
   appearance:['Appearance','Personalize the interface, editor, and preview'],
   runtime:['Execution Runtime','Manage local and remote model endpoints'],
   usage:['Usage & Billing','Review requests and estimated spend'],
+  notifications:['Notifications','Choose which workspace events to receive'],
   security:['Security','Manage encrypted credentials and audit activity'],
   automation:['Automation','Configure workflows and approvals'],
   backup:['Data & Backup','Export and restore Studio configuration'],
@@ -29,6 +30,7 @@ const settingsIndex={
   appearance:['Theme','Accent color','Custom color','Editor font','Font size','Line spacing','Word wrap','Line numbers','Minimap','Syntax highlighting','Preview viewport','Viewport width','Viewport height'],
   runtime:['Add local runtime','Default runtime model','Available models','Test Connection'],
   usage:['Time range','Daily budget (USD)','Monthly budget (USD)','Warning threshold (%)','Enforce spending limits'],
+  notifications:['In-app notifications','Browser notifications','Do Not Disturb','Notification Retention'],
   security:['Credential vault','Saved credentials','Audit activity'],
   automation:['Workflow permissions','Approval requirements','Run workflow','Repository publishing','Credential changes'],
   backup:['Download backup','Restore backup'],
@@ -333,7 +335,7 @@ export function mountSettings(root,onChanged,workspace,integration={}){
       const cell=node('div');cell.append(node('strong',value),node('span',title));counts.append(cell);
     }
     const save=button('Save default',event=>perform(event.currentTarget,()=>request('/profile','PUT',{defaultModel:choice.value}),'Default model saved.'),'primary');
-    return [card('Configuration overview','Manage real provider connections and choose the models Studio will use.',counts),
+    return [card('Configuration overview','Manage real provider connections and choose the models Studio will use.',counts,...(integration.openSetup?[row(button('Setup Wizard',integration.openSetup,'primary'))]:[])),
       card('Default generation model','Used for new builds when no model has been chosen in the build form.',label('Default model',choice),row(save))];
   }
 
@@ -548,7 +550,8 @@ export function mountSettings(root,onChanged,workspace,integration={}){
           const saved=workspace.reset();render();notify(saved?'Default workspace restored.':'Default workspace restored for this session.');
         }))),
       card('Custom layouts','Save and restore named panel layouts in this browser.',
-        fieldGrid(label('Layout name',layoutName),label('Saved layouts',savedLayouts)),row(saveLayout,restoreLayout))
+        fieldGrid(label('Layout name',layoutName),label('Saved layouts',savedLayouts)),row(saveLayout,restoreLayout)),
+      ...(integration.profilesPanel?[card('Workspace Profiles','Save and switch server-stored workspace profiles.',integration.profilesPanel())]:[])
     ];
   }
   function check(checked){const control=input('','checkbox');control.checked=checked;return control;}
@@ -731,7 +734,7 @@ export function mountSettings(root,onChanged,workspace,integration={}){
     return [card('Runtime health','Inspect the running Studio server and check the SQLite settings database.',output,
       row(button('Refresh diagnostics',load),button('Test provider connections',()=>openSection('providers','Test Connection')))),auditCard()];
   }
-  const panels={overview:general,providers,models,agents,routing,security,usage,runtime,integrations,workspace:workspacePanel,appearance:appearancePanel,automation,backup,diagnostics};
+  const panels={overview:general,notifications:()=>integration.notificationPreferencesPanel?[integration.notificationPreferencesPanel()]:[],providers,models,agents,routing,security,usage,runtime,integrations,workspace:workspacePanel,appearance:appearancePanel,automation,backup,diagnostics};
   function render(){
     if(!panels[section])section='overview';
     nav.replaceChildren(...Object.entries(sections).map(([key,[title]])=>{
@@ -746,6 +749,7 @@ export function mountSettings(root,onChanged,workspace,integration={}){
   }
   async function authenticate(password=''){
     await request('/session','POST',{password});
+    document.dispatchEvent(new Event('studio:session'));
     await refresh();
   }
   function signIn(message) {

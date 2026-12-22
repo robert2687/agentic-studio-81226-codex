@@ -50,19 +50,20 @@
     <header class="topbar studio-topbar">
       <div class="studio-topbar-start">
         <button type="button" class="studio-control studio-mobile-navigation" id="mobile-navigation" aria-label="Open navigation" aria-controls="app-sidebar" aria-expanded="false"><span data-icon="menu"></span></button>
-        <details class="studio-top-menu"><summary><span data-icon="layers"></span><span>Local Workspace</span></summary>
-          <div><a href="#history">Projects</a><a href="#settings/workspace">Workspace settings</a></div>
+        <details class="studio-top-menu"><summary><span data-icon="layers"></span><span id="workspace-profile-label">Local Workspace</span></summary>
+          <div><div id="workspace-profile-options"></div><a href="#history">Projects</a><a href="#settings/workspace">Manage workspace profiles</a><button type="button" class="studio-control" id="workspace-setup">Setup Wizard</button></div>
         </details>
         <nav class="breadcrumb" aria-label="Breadcrumb"><span class="slash" aria-hidden="true">/</span><strong id="crumb" aria-current="page">Home</strong></nav>
       </div>
       <button type="button" class="studio-global-search" id="global-search" aria-label="Search Studio"><span data-icon="search"></span><span>Search Studio</span><kbd>⌘ / Ctrl K</kbd></button>
       <div class="studio-topbar-end">
-        <a class="studio-icon-link" href="#command" title="Activity and notifications" aria-label="Activity and notifications"><span data-icon="activity"></span></a>
+        <button class="studio-icon-link studio-bell" type="button" id="notification-bell" title="Notifications" aria-label="Notifications"><span data-icon="bell"></span><span id="notification-count" class="studio-bell-count" hidden></span></button>
         <a class="studio-icon-link" href="#library" title="Help and prompt library" aria-label="Help and prompt library"><span data-icon="help"></span></a>
         <a class="studio-icon-link" href="#settings" title="Settings" aria-label="Settings"><span data-icon="settings"></span></a>
         <details class="studio-top-menu studio-profile"><summary aria-label="Local profile" title="Local profile">L</summary><div><a href="#settings/security">Session and security</a><a href="#settings/appearance">Appearance</a></div></details>
       </div>
     </header>
+    <span id="workspace-profile-status" class="sr-only" role="status"></span>
     <main id="studio-main" tabindex="-1">
       <section id="home" class="view"><div id="dashboard-root"><p class="studio-muted" role="status">Connecting to the local runtime…</p></div></section>
       <section id="studio" class="view" hidden>
