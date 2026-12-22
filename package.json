@@ -8,7 +8,9 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "deploy": "wrangler deploy",
+    "preview": "wrangler dev"
   },
   "dependencies": {
     "@opentelemetry/api": "1.9.1",
@@ -22,5 +24,8 @@
     "pg": "8.23.1",
     "prettier": "3.10.3",
     "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "wrangler": "^4.176.2"
   }
 }
