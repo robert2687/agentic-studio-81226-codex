@@ -4,11 +4,12 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.15.0"
   },
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test",
+    "check": "npm test && node scripts/check-foundation.mjs && node scripts/check-command.mjs",
     "deploy": "wrangler deploy",
     "preview": "wrangler dev"
   },

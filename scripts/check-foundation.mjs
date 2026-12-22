@@ -1,7 +1,10 @@
+import { randomUUID } from 'node:crypto';
+import { simple } from 'acorn-walk';
+import { parse } from 'acorn';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cp, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { cp, writeFile, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -105,9 +108,33 @@ async function release(api,body){
 
 try{
   await copyExisting();
+  const interrupted=randomUUID(), damaged=randomUUID();
+  const fixture={id:interrupted,createdAt:new Date().toISOString(),title:'Recovery check',status:'running',events:[]};
+  const recoveryPath=join(working,interrupted+'.json');
+  await writeFile(recoveryPath,JSON.stringify(fixture),{flag:'wx'});
+  await writeFile(join(working,damaged+'.json'),JSON.stringify({...fixture,id:damaged,createdAt:null}),{flag:'wx'});
   // Preserve the copied settings. Enable generation only in the temporary copy.
   let api=await launch();
-  assert.match(await api('/'),/Agentic Studio/);
+  const html=await api('/');
+  assert.match(html,/Agentic Studio/);
+  const assets=new Set(Array.from(html.matchAll(/(?:src|href)="(\/[^"]+\.(?:js|css))"/g),match=>match[1]));
+  assert.ok(assets.has('/app.js'));
+  for(const path of assets){
+    const body=await api(path);
+    assert.ok(body.trim(),path);
+    if(!path.endsWith('.js'))continue;
+    const module=parse(body,{ecmaVersion:'latest',sourceType:'module'});
+    function follow({source}){
+      if(typeof source?.value==='string'&&/^[./]/.test(source.value)){
+        assets.add(new URL(source.value,'http://localhost'+path).pathname);
+      }
+    }
+    simple(module,{ImportDeclaration:follow,ImportExpression:follow,ExportNamedDeclaration:follow,ExportAllDeclaration:follow});
+  }
+  console.log('Verified frontend assets:',assets.size);
+  assert.equal((await api('/api/runs/'+interrupted)).status,'interrupted');
+  assert.equal(JSON.parse(await readFile(recoveryPath,'utf8')).status,'interrupted');
+  await api('/api/runs/'+damaged,{},404);
   assert.equal(await api('/settings',{},302),'/#settings');
   assert.match(await api('/application-editor.js'),/mountApplicationEditor/);
   assert.ok((await api('/api/config')).routing.local);
@@ -151,6 +178,7 @@ try{
   assert.ok(buildNotice);
   await api('/api/notifications/'+buildNotice.id+'/read',{method:'PATCH'});
   assert.ok((await api('/api/notifications')).items.find(item=>item.id===buildNotice.id).read);
+  const generatedFiles=await api('/api/runs/'+generated.id+'/files');
   assert.match(await api('/api/runs/'+generated.id+'/preview'),/data-preview/);
   assert.equal((await api('/api/runs/'+generated.id+'/zip')).subarray(0,2).toString(),'PK');
   const releasedFiles=await api('/api/search/files?q=index.html');
@@ -256,6 +284,9 @@ try{
   assert.equal((await api('/api/editor/projects/'+project.id)).snapshots[0].title,'Smoke snapshot');
   assert.match((await api(projectPath+'/file?path=index.html')).contents,/smoke edit/);
   const remaining=new Set((await api('/api/runs')).map(run=>run.id));
+  assert.equal((await api('/api/runs/'+interrupted)).events.length,1);
+  assert.ok(remaining.has(generated.id));
+  assert.deepEqual(await api('/api/runs/'+generated.id+'/files'),generatedFiles);
   assert.ok(existing.every(run=>remaining.has(run.id)));
   for(const [name,baseline] of originals){
     const unchanged=(await readFile(join(source,name))).equals(baseline);

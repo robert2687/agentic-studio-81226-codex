@@ -64,8 +64,14 @@ const githubApi=sourceControlRoutes(sourceControl,{authorized:settingsApi.author
 for(const name of (await readdir(dir)).filter(name=>/^[\da-f-]{36}\.json$/.test(name))) {
   try {
     const run=JSON.parse(await readFile(new URL(name,dir),'utf8'));
+    if(name!==run.id+'.json'||typeof run.createdAt!=='string'||!Number.isFinite(Date.parse(run.createdAt))){
+      throw new Error('Invalid run identifier or creation time.');
+    }
     if(run.status==='running'){
       run.status='interrupted';run.events.push({time:new Date().toISOString(),text:'The studio restarted during this run.'});
+      // Keep the recovered run visible even if the disk is temporarily unwritable.
+      try{await writeSnapshot(run.id,run);}
+      catch(error){console.error('Could not save interrupted run',name,error.message);}
       notify({type:'SYSTEM_INFORMATION',key:run.id,resource:'build',resourceId:run.id});
     }
     if(run.spec?.kind==='tracker' && run.files) run.files=updateTrackerStorage(run.files,run.id);
@@ -76,8 +82,11 @@ for(const name of (await readdir(dir)).filter(name=>/^[\da-f-]{36}\.json$/.test(
 function persist(run) {
   const {request,attachments,files,...metadata}=run;
   const snapshot={...metadata,...(run.status==='completed'?{files}:{})};
-  const temp=new URL(run.id+'.tmp',dir);
-  return writeFile(temp,JSON.stringify(snapshot),{mode:0o600}).then(()=>rename(temp,new URL(run.id+'.json',dir)));
+  return writeSnapshot(run.id,snapshot);
+}
+function writeSnapshot(id,snapshot){
+  const temp=new URL(id+'.tmp',dir);
+  return writeFile(temp,JSON.stringify(snapshot),{mode:0o600}).then(()=>rename(temp,new URL(id+'.json',dir)));
 }
 function publicRun(run,detail=false) {
   const {request,repository,attachments,files,...data}=run;

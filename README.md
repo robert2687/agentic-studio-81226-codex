@@ -13,6 +13,14 @@ npm start
 
 Open http://127.0.0.1:4173. Use **Use example** to start with a tracker brief. Run logs and releases are saved in `.studio-data/`. The [2.0 architecture inventory and foundation plan](docs/agentic-studio-2.0.md) covers module boundaries, migrations, and local verification.
 
+### Verify an upgrade
+
+Run `npm run check` with local loopback access. It runs the test suite, then starts disposable Studio instances for the foundation and Command Center checks. The foundation check deliberately creates one invalid run. An “Invalid run identifier or creation time” message for that fixture is expected on each startup.
+
+Before upgrading a populated installation, stop Studio, back up the entire data directory, and rehearse the upgrade with a disposable copy. Verify that existing releases and editable projects reopen. Keep the original data and matching application version together for rollback.
+
+The current Wrangler configuration serves only `public/`. It omits the modules under `/src/` and the Node API. Use `npm start` for the complete local application. A hosted version needs a backend with persistent storage and Git support, plus a review of local session assumptions before network exposure.
+
 ## Studio dashboard
 
 Open Home for the project catalog, recent activity, project checks, and recorded AI usage. Use **Cmd+K** or **Ctrl+K** to find projects, files, agents, and commands. The [3.0 workspace guide](docs/studio-3-shell.md) describes the source modules, APIs, and verification.
