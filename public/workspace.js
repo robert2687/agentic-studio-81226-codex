@@ -172,7 +172,7 @@ export function mountWorkspace({storage,onOpenSettings,onOpenProjects}){
     describe(panel.max,(state.mode==='maximized'?'Restore ':'Maximize ')+panel.label);
     panel.tab.setAttribute('aria-pressed',String(state.mode!=='minimized'));
     panel.tab.dataset.mode=state.mode;
-    panel.tab.title=state.mode==='minimized'?'Restore '+panel.label:panel.label;
+    panel.tab.title=(state.mode==='minimized'?'Restore ':state.collapsed?'Expand ':'Toggle ')+panel.label;
     panel.tab.classList.toggle('workspace-pane-inactive',state.mode==='minimized');
     panel.handles.forEach(handle=>{
       const enabled=prefs.resizable && !state.collapsed && state.mode!=='maximized';
@@ -360,17 +360,20 @@ export function mountWorkspace({storage,onOpenSettings,onOpenProjects}){
     }
     const toolbar=element('div','workspace-controls');
     const collapse=control('−','Collapse '+definition.label,()=>toggleCollapse(name));
-    const min=control('⊟','Minimize '+definition.label,()=>minimize(name));
     const max=control('□','Maximize '+definition.label,()=>maximize(name));
     const float=control('↗','Float '+definition.label,()=>toggleFloat(name));
-    toolbar.append(collapse,min,max,float);
+    toolbar.append(collapse,max,float);
     heading.append(toolbar);
     const handles=['east','south','corner'].map(edge=>handleFor(name,edge));
     node.append(...handles);
-    const tab=control(definition.label,'Open '+definition.label,()=>activate(name));
+    const tab=control(definition.label,'Toggle '+definition.label,()=>{
+      const state=geometry[name];
+      if(state.mode!=='minimized'&&!state.collapsed&&node.getClientRects().length) minimize(name);
+      else activate(name);
+    });
     tab.classList.add('workspace-tab');
     dock.append(tab);
-    panels[name]={node,heading,anchor,collapse,min,max,float,handles,tab,label:definition.label};
+    panels[name]={node,heading,anchor,collapse,max,float,handles,tab,label:definition.label};
     node.addEventListener('pointerdown',()=>raise(name),true);
     node.addEventListener('focusin',()=>raise(name));
     heading.addEventListener('dblclick',event=>{if(!event.target.closest('button')) maximize(name);});
