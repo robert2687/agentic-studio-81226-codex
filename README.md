@@ -43,6 +43,10 @@ Use **Execution History** to inspect inputs, monitor attempts, approve or reject
 
 The local `agents.sqlite` database preserves definitions, runs, tasks, decisions, and measured model usage. On restart, queued tasks and approval gates are retained. Interrupted running tasks are recorded as failed so Studio cannot accidentally repeat side effects. Token counts are provider-reported and estimated costs depend on configured model prices.
 
+## Technical Studio
+
+Open **Technical Studio** to explore source-backed project architecture, inspect and query SQLite, PostgreSQL, or MySQL, build API requests, and review AI suggestions. The [Technical Studio guide](docs/technical-studio.md) covers connection profiles, permissions, and supported formats.
+
 ## Testing and Debugging
 
 Open **Testing & Debugging** to run isolated project tests, inspect diagnostic events, generate test proposals, and approve fixes with a pre-change snapshot. The [Testing and Debugging guide](docs/testing-and-debugging.md) documents the Docker runtimes, test discovery, browser manifests, and approval flow.

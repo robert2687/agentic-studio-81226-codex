@@ -9,6 +9,7 @@ const PRESETS={
   custom:{sidebar:240,assistant:32,'source-control':'minimized',editor:'minimized',preview:'minimized',terminal:220}
 };
 const applicationPanels=new Set(['application-files','application-surface','application-inspector','application-diagnostics']);
+const technicalPanels=new Set(['technical-navigation','technical-editor','technical-inspector']);
 const definitions={
   navigation:{label:'Navigation',id:'app-sidebar',width:248,height:530,minWidth:56,minHeight:140},
   main:{label:'Execution pipeline',id:'execution-pipeline',width:750,height:445,minWidth:300,minHeight:110},
@@ -22,6 +23,9 @@ const definitions={
   'application-surface':{label:'Application Editor',id:'application-surface-panel',width:850,height:610,minWidth:280,minHeight:210},
   'application-inspector':{label:'Application Inspector',id:'application-inspector-panel',width:350,height:550,minWidth:200,minHeight:160},
   'application-diagnostics':{label:'Application Diagnostics',id:'application-diagnostics-panel',width:620,height:270,minWidth:250,minHeight:120},
+  'technical-navigation':{label:'Technical Navigator',id:'technical-navigation-panel',width:320,height:560,minWidth:160,minHeight:140},
+  'technical-editor':{label:'Technical Workspace',id:'technical-editor-panel',width:820,height:610,minWidth:280,minHeight:180},
+  'technical-inspector':{label:'Technical Inspector',id:'technical-inspector-panel',width:440,height:560,minWidth:200,minHeight:160},
   settings:{label:'Settings',id:'workspace-settings',width:980,height:660,minWidth:300,minHeight:170}
 };
 const clamp=(value,min,max)=>Math.min(Math.max(value,Math.min(min,max)),max);
@@ -63,6 +67,7 @@ export function mountWorkspace({storage,onOpenSettings,onOpenProjects}){
   const dock=get('workspace-dock');
   const layer=get('workspace-windows');
   const grid=get('ide-grid');
+  const technicalGrid=get('technical').querySelector('.technical-grid');
   const applicationGrid=get('application').querySelector('.application-grid');
   const panels={};
 
@@ -138,7 +143,7 @@ export function mountWorkspace({storage,onOpenSettings,onOpenProjects}){
     }else if(panel.node.parentNode!==panel.anchor.parentNode){
       move(panel.anchor.parentNode,panel.node,panel.anchor.nextSibling);
     }
-    const outsideEditor=applicationPanels.has(name)&&view!=='application';
+    const outsideEditor=applicationPanels.has(name)&&view!=='application'||technicalPanels.has(name)&&view!=='technical';
     panel.node.hidden=state.mode==='minimized'||outsideEditor;
     panel.tab.hidden=outsideEditor;
     panel.node.dataset.panelMode=state.mode;
@@ -188,6 +193,11 @@ export function mountWorkspace({storage,onOpenSettings,onOpenProjects}){
     document.body.style.setProperty('--workspace-sidebar',clamp(sidebarWidth,160,window.innerWidth*.42)+'px');
     document.body.style.setProperty('--workspace-scale',String(prefs.scale/100));
     grid.style.setProperty('--workspace-assistant',assistantShare+'%');
+    for(const name of ['technical-navigation','technical-inspector']){
+      const state=geometry[name];
+      if(state.mode==='docked'&&state.dockWidth)technicalGrid.style.setProperty('--'+name+'-width',state.dockWidth+'px');
+      else technicalGrid.style.removeProperty('--'+name+'-width');
+    }
     for(const name of ['application-files','application-inspector']){
       const state=geometry[name];
       if(state.mode==='docked'&&state.dockWidth)applicationGrid.style.setProperty('--'+name+'-width',state.dockWidth+'px');
@@ -227,7 +237,7 @@ export function mountWorkspace({storage,onOpenSettings,onOpenProjects}){
     state.collapsed=false;
     if(state.mode==='docked' && name==='settings' && view!=='settings') onOpenSettings();
     if(state.mode==='docked' && name==='explorer' && view!=='history')onOpenProjects();
-    if(state.mode==='docked' && !applicationPanels.has(name) && !['navigation','settings','explorer'].includes(name) && !['studio','session'].includes(view)) panel.onNavigate?.();
+    if(state.mode==='docked' && !applicationPanels.has(name) && !technicalPanels.has(name) && !['navigation','settings','explorer'].includes(name) && !['studio','session'].includes(view)) panel.onNavigate?.();
     update();
     raise(name);
     document.dispatchEvent(new CustomEvent('workspace:activated',{detail:name}));

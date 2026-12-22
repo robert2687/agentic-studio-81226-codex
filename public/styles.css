@@ -430,3 +430,33 @@ body[data-workspace-density=spacious] .stage{min-height:68px}
 .quality-log{max-height:280px;overflow:auto;overflow-wrap:anywhere}
 .quality-dialog{max-height:88vh;width:min(820px,94vw)}
 .quality-dialog .git-diff{max-height:265px}
+
+.technical-grid{display:grid;grid-template-columns:clamp(150px,var(--technical-navigation-width,18%),33%) minmax(0,1fr) clamp(215px,var(--technical-inspector-width,26%),39%);align-items:start;gap:10px}
+.technical-panel-body{min-width:0;padding:12px;overflow:auto}
+.technical-panel-body .config-fields{margin:8px 0}
+.technical-panel-body h3,.technical-panel-body h4{margin:12px 0 7px}
+.technical-panel-body .settings-actions{margin:8px 0}
+.workspace-window .technical-panel-body{max-height:calc(100% - 58px)}
+.technical-list{display:grid;gap:4px;max-height:340px;overflow:auto;min-width:0}
+.technical-list>button{display:block;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.technical-list [aria-current=true],.technical-tabs [aria-current=true]{border-color:var(--accent);color:var(--text);background:color-mix(in srgb,var(--accent) 15%,var(--panel))}
+.technical-list .config-field{display:flex;flex-flow:row-reverse;justify-content:flex-end;align-items:center;overflow-wrap:anywhere}
+.technical-tabs{display:flex;align-items:center;flex-wrap:wrap;gap:3px}
+.technical-tabs .settings-actions{gap:2px;margin:0}
+.technical-code{max-height:430px;overflow:auto;overflow-wrap:anywhere}
+.technical-graph{margin:12px 0;overflow:auto;border:1px solid var(--border);border-radius:8px;background:var(--bg)}
+.technical-graph svg{display:block;width:100%;min-width:530px;height:auto}
+.technical-graph rect{fill:var(--panel);stroke:var(--border)}
+.technical-graph path{stroke:var(--accent);stroke-width:1;fill:none}
+.technical-graph text{fill:var(--text);font:11px var(--mono)}
+.technical-graph [role=button]{cursor:pointer}
+.technical-graph [role=button]:is(:focus,:hover) rect{stroke:var(--accent);stroke-width:2}
+@media(max-width:1100px){
+  .technical-grid{grid-template-columns:clamp(150px,var(--technical-navigation-width,28%),38%) minmax(0,1fr)}
+  #technical-inspector-panel:not(.workspace-window){grid-column:2}
+}
+@media(max-width:760px){
+  .technical-grid{grid-template-columns:minmax(0,1fr)}
+  #technical-inspector-panel:not(.workspace-window){grid-column:auto}
+  .technical-list{max-height:180px}
+}

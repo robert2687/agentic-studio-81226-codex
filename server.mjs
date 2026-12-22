@@ -20,13 +20,16 @@ import { instrumentReleasePreview } from './quality/diagnostics.mjs';
 import { createQuality } from './quality/store.mjs';
 import { qualityRoutes } from './quality/routes.mjs';
 import { dockerRunner } from './quality/docker.mjs';
+import { createTechnicalStore } from './technical/store.mjs';
+import { databaseService } from './technical/database.mjs';
+import { technicalRoutes } from './technical/routes.mjs';
 import { previewFullStack } from './fullstack/generator.mjs';
 
 const port=Number(process.env.PORT ?? 4173);
 const dir=process.env.STUDIO_DATA_DIR?pathToFileURL(resolve(process.env.STUDIO_DATA_DIR)+sep):new URL('.studio-data/',import.meta.url);
 const saved=new Map();
 const active=new Map();
-const assets={'/':['index.html','text/html'], '/styles.css':['styles.css','text/css'], '/app.js':['app.js','text/javascript'], '/settings.js':['settings.js','text/javascript'], '/workspace.js':['workspace.js','text/javascript'], '/github.js':['github.js','text/javascript'], '/git-diff.js':['git-diff.js','text/javascript'],'/appearance.js':['appearance.js','text/javascript'],'/application-editor.js':['application-editor.js','text/javascript'],'/orchestration.js':['orchestration.js','text/javascript'],'/quality.js':['quality.js','text/javascript']};
+const assets={'/':['index.html','text/html'], '/styles.css':['styles.css','text/css'], '/app.js':['app.js','text/javascript'], '/settings.js':['settings.js','text/javascript'], '/workspace.js':['workspace.js','text/javascript'], '/github.js':['github.js','text/javascript'], '/git-diff.js':['git-diff.js','text/javascript'],'/appearance.js':['appearance.js','text/javascript'],'/application-editor.js':['application-editor.js','text/javascript'],'/orchestration.js':['orchestration.js','text/javascript'],'/quality.js':['quality.js','text/javascript'],'/technical.js':['technical.js','text/javascript']};
 await mkdir(dir,{recursive:true,mode:0o700});
 const settingsFile=fileURLToPath(new URL('settings.sqlite',dir));
 const settings=createSettings(settingsFile);
@@ -108,6 +111,13 @@ const orchestrationApi=orchestrationRoutes(orchestration,{authorized:settingsApi
   releases:completedReleases
 });
 
+const technicalFile=fileURLToPath(new URL('technical.sqlite',dir));
+const technicalStore=createTechnicalStore(technicalFile);
+await chmod(technicalFile,0o600);
+const technicalDatabase=await databaseService(technicalStore,fileURLToPath(new URL('databases/',dir)));
+const technicalApi=technicalRoutes({authorized:settingsApi.authorized,store:technicalStore,database:technicalDatabase,sourceControl,settings,
+  port:()=>server.address().port,getRelease:id=>saved.get(id),releases:completedReleases});
+
 const server=http.createServer(async(req,res)=>{
   const requestId=beginRequest(res);
   const rejected=localRequestProblem(req);
@@ -117,15 +127,16 @@ const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url,'http://localhost');
     const path=url.pathname;
     auditMutations(req,res,{requestId,pathname:path,append:audit});
-    const project=/^\/api\/(?:editor|github|quality)\/projects\/([a-f0-9-]{36})(?:\/|$)/.exec(path)?.[1];
+    const project=/^\/api\/(?:editor|github|quality|technical)\/projects\/([a-f0-9-]{36})(?:\/|$)/.exec(path)?.[1];
     const execution=/^\/api\/(?:runs|orchestration\/runs|quality\/runs)\/([a-f0-9-]{36})(?:\/|$)/.exec(path)?.[1];
     context={project,execution,request:requestId};
-    const namespace=/^\/api\/(settings|github|editor|orchestration|quality|runs|config|prompts)(?:\/|$)/.exec(path)?.[1];
+    const namespace=/^\/api\/(settings|github|editor|orchestration|quality|technical|runs|config|prompts)(?:\/|$)/.exec(path)?.[1];
     if(namespace)res.once('finish',()=>{
       if(res.statusCode>=400&&res.statusCode!==401){
         recordQuality({source:'api',...context,message:req.method+' /api/'+namespace+' returned HTTP '+res.statusCode+'.'});
       }
     });
+    if(path==='/api/technical'||path.startsWith('/api/technical/'))return await technicalApi(req,res,url);
     if(path==='/api/quality'||path.startsWith('/api/quality/'))return await qualityApi(req,res,url);
     if(path==='/api/orchestration'||path.startsWith('/api/orchestration/'))return await orchestrationApi(req,res,url);
     if(path.startsWith('/api/editor/')) return await editorApi(req,res,url);

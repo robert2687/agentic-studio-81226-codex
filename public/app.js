@@ -69,7 +69,7 @@ $('model-route').onchange=()=>{
   route=$('model-route').value;
   storage.write('agentic-route',route);
 };
-const names={studio:'Home',history:'Projects',application:'Edit Application',orchestration:'Agent Orchestration',quality:'Testing & Debugging',session:'Active Session',library:'Prompt library',settings:'Settings'};
+const names={studio:'Home',history:'Projects',application:'Edit Application',orchestration:'Agent Orchestration',quality:'Testing & Debugging',technical:'Technical Studio',session:'Active Session',library:'Prompt library',settings:'Settings'};
 const modes={professional:'Professional',fast:'Fast',premium:'Premium',plan:'Planning only'};
 const runIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const statusText={running:'In progress',completed:'Released',planned:'Plan ready',failed:'Failed',cancelled:'Cancelled',interrupted:'Interrupted'};
@@ -238,12 +238,14 @@ $('history-status').onchange=renderHistory;
 let currentView;
 let orchestrationPanel;
 let qualityPanel;
+let technicalPanel;
 async function view(name,id,initial){
   const navigation={};
   currentView=navigation;
   workspace.setView(name);
   if(name!=='orchestration')orchestrationPanel?.close();
   if(name!=='quality')qualityPanel?.close();
+  if(name!=='technical')technicalPanel?.close();
   const panelId=name==='session'?'studio':name;
   for(const panel of document.querySelectorAll('.view')) panel.hidden=panel.id!==panelId;
   navButtons.forEach(button=>{
@@ -310,6 +312,16 @@ async function view(name,id,initial){
       if(currentView===navigation)$('quality-body').textContent='Testing could not load. Restart local Studio after installing the update.';
     }
   }
+  if(name==='technical'){
+    try{
+      const {mountTechnical}=await import('./technical.js');
+      if(currentView!==navigation)return;
+      technicalPanel??=mountTechnical({storage,openSettings:()=>navigate('settings')});
+      technicalPanel.open(id);
+    }catch{
+      if(currentView===navigation)$('technical-status').textContent='Technical Studio could not load. Restart local Studio after installing the update.';
+    }
+  }
   if(name==='library' && config){
     const rows=node('div',undefined,'rows');
     for(const prompt of config.prompts){
@@ -341,6 +353,8 @@ function locationView(){
   const fragment=location.hash.slice(1);
   if(fragment==='settings/models')return view('settings','models');
   if(fragment==='settings/github'||fragment.startsWith('settings/github/')) return view('settings',fragment.slice(9));
+  const technical=/^technical\/([a-f0-9-]{36})$/.exec(fragment);
+  if(technical&&runIdPattern.test(technical[1]))return view('technical',technical[1]);
   const quality=/^quality\/([a-f0-9-]{36})$/.exec(fragment);
   if(quality&&runIdPattern.test(quality[1]))return view('quality',quality[1]);
   const application=/^edit\/(run|project)\/([a-f0-9-]{36})$/.exec(fragment);

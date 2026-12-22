@@ -183,6 +183,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     area.toolbar.replaceChildren(nav,row(save,button('Save As',saveAs),undo,redo,
       button('Versions',openVersions),button('Import Project',openImport),button('Source Control',()=>openSourceControl(project.project.id)),
       button('Testing & Debugging',()=>{location.hash='quality/'+project.project.id;}),
+      button('Technical Studio',()=>{location.hash='technical/'+project.project.id;}),
       ...(project.project.remote?[button('Pull Requests',()=>openPullRequests(project.project.id))]:[])));
   }
   function fileExplorer(){
