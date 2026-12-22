@@ -182,6 +182,10 @@ export async function workspaceFile(cwd,path,{missing=false}={}){
   try{return new TextDecoder('utf-8',{fatal:true}).decode(value);}
   catch{throw Error('The text editor requires UTF-8 files.');}
 }
+export async function workspaceAsset(cwd,path){
+  const file=await safeFile(cwd,path,false,true);
+  return file?readFile(file):null;
+}
 export async function removeWorkspaceFile(cwd,path,expected){
   const file=await safeFile(cwd,path);
   if(await workspaceFile(cwd,path)!==expected)throw Error('The file changed before deletion.');

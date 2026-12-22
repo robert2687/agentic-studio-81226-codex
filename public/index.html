@@ -16,7 +16,9 @@
     <nav id="sidebar-nav" aria-label="Workspace">
       <button type="button" class="nav selected" data-view="studio"><span data-icon="home"></span><span class="nav-label">Home</span></button>
       <button type="button" class="nav" data-view="history"><span data-icon="projects"></span><span class="nav-label">Projects</span></button>
-      <button type="button" class="nav" data-view="session"><span data-icon="cpu"></span><span class="nav-label">Active Session</span></button>
+      <button type="button" class="nav" data-view="session"><span data-icon="activity"></span><span class="nav-label">Active Session</span></button>
+      <button type="button" class="nav" data-view="orchestration"><span data-icon="cpu"></span><span class="nav-label">Orchestration</span></button>
+      <button type="button" class="nav" data-view="quality"><span data-icon="check"></span><span class="nav-label">Testing &amp; Debugging</span></button>
       <button type="button" class="nav" data-view="library"><span data-icon="terminal"></span><span class="nav-label">Prompt library</span></button>
     </nav>
     <div class="sidebar-bottom">
@@ -108,6 +110,14 @@
             <div class="application-panel-body" id="application-diagnostics" aria-live="polite"></div>
           </section>
         </div>
+      </section>
+      <section id="orchestration" class="view" hidden>
+        <div class="intro"><h1>Agent Orchestration</h1><p>Configure agents, delegate tasks, and review execution.</p></div>
+        <div id="orchestration-body"></div>
+      </section>
+      <section id="quality" class="view" hidden>
+        <div class="intro"><h1>Testing &amp; Debugging</h1><p>Run project tests, inspect failures, and review AI-proposed fixes.</p></div>
+        <div id="quality-body"></div>
       </section>
       <section id="library" class="view" hidden><div class="intro"><h1>Prompt library</h1><p>Browse the master brief and the specialist prompts.</p></div><div class="panel collection" id="prompt-list"></div></section>
       <section id="settings" class="view" hidden><div class="intro"><h1>Settings</h1><p>Manage Studio configuration, integrations, and workspace preferences.</p></div><section class="panel" id="workspace-settings"><div class="panel-heading"><span class="square violet" data-icon="settings"></span><div><h2>Configuration center</h2></div></div><div id="settings-body"></div></section></section>

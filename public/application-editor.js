@@ -182,6 +182,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     undo.disabled=!project.undo;redo.disabled=!project.redo;
     area.toolbar.replaceChildren(nav,row(save,button('Save As',saveAs),undo,redo,
       button('Versions',openVersions),button('Import Project',openImport),button('Source Control',()=>openSourceControl(project.project.id)),
+      button('Testing & Debugging',()=>{location.hash='quality/'+project.project.id;}),
       ...(project.project.remote?[button('Pull Requests',()=>openPullRequests(project.project.id))]:[])));
   }
   function fileExplorer(){
@@ -574,7 +575,11 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     if(typeof component==='string'&&/^body(?:\.\d+)*$/.test(component)&&mode==='visual'){
       [...area.surface.querySelectorAll('[data-component]')].find(item=>item.dataset.component===component)?.click();
     }
-    if(typeof message==='string'&&runtime.length<30){runtime.push(message.slice(0,500));diagnostics();}
+    if(typeof message==='string'&&runtime.length<30){
+      runtime.push(message.slice(0,500));diagnostics();
+      dispatchEvent(new CustomEvent('studio:diagnostic',{detail:{source:'preview',project:project?.project.id,message,
+        file:event.data.file,line:event.data.line,stack:event.data.stack}}));
+    }
   });
   addEventListener('beforeunload',event=>{
     if(dirty()){event.preventDefault();event.returnValue='';}

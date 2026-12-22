@@ -69,7 +69,7 @@ $('model-route').onchange=()=>{
   route=$('model-route').value;
   storage.write('agentic-route',route);
 };
-const names={studio:'Home',history:'Projects',application:'Edit Application',session:'Active Session',library:'Prompt library',settings:'Settings'};
+const names={studio:'Home',history:'Projects',application:'Edit Application',orchestration:'Agent Orchestration',quality:'Testing & Debugging',session:'Active Session',library:'Prompt library',settings:'Settings'};
 const modes={professional:'Professional',fast:'Fast',premium:'Premium',plan:'Planning only'};
 const runIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const statusText={running:'In progress',completed:'Released',planned:'Plan ready',failed:'Failed',cancelled:'Cancelled',interrupted:'Interrupted'};
@@ -236,10 +236,14 @@ $('history-query').oninput=renderHistory;
 $('history-status').onchange=renderHistory;
 
 let currentView;
+let orchestrationPanel;
+let qualityPanel;
 async function view(name,id,initial){
   const navigation={};
   currentView=navigation;
   workspace.setView(name);
+  if(name!=='orchestration')orchestrationPanel?.close();
+  if(name!=='quality')qualityPanel?.close();
   const panelId=name==='session'?'studio':name;
   for(const panel of document.querySelectorAll('.view')) panel.hidden=panel.id!==panelId;
   navButtons.forEach(button=>{
@@ -286,6 +290,26 @@ async function view(name,id,initial){
     if(!project)return navigate('history');
     applicationEditor.open(type,project);
   }
+  if(name==='orchestration'){
+    try{
+      const {mountOrchestration}=await import('./orchestration.js');
+      if(currentView!==navigation)return;
+      orchestrationPanel??=mountOrchestration($('orchestration-body'),{openSettings:()=>navigate('settings')});
+      orchestrationPanel.open();
+    }catch{
+      if(currentView===navigation)$('orchestration-body').textContent='Orchestration could not load. Restart the local Studio server after installing the update.';
+    }
+  }
+  if(name==='quality'){
+    try{
+      const {mountQuality}=await import('./quality.js');
+      if(currentView!==navigation)return;
+      qualityPanel??=mountQuality($('quality-body'),{openSettings:()=>navigate('settings')});
+      qualityPanel.open(id);
+    }catch{
+      if(currentView===navigation)$('quality-body').textContent='Testing could not load. Restart local Studio after installing the update.';
+    }
+  }
   if(name==='library' && config){
     const rows=node('div',undefined,'rows');
     for(const prompt of config.prompts){
@@ -299,13 +323,15 @@ async function view(name,id,initial){
     const github=typeof id==='string' && id.startsWith('github');
     const [,action,project]=github?id.split('/'):[];
     const notice=['pulls','import'].includes(action)?undefined:action;
+    const modelRegistry=id==='models';
     const githubView=action==='pulls'?{tab:'pulls',project}:action==='import'?{tab:'repositories',editImport:true}:undefined;
     if (!settingsPanel) settingsPanel=mountSettings($('settings-body'),async()=>{
       config=await get('config');
       if(!savedDraft&&config.general){$('mode').value=config.general.mode;$('build-type').value=config.general.buildType;}
       syncModelChoices();
-    },workspace,{section:github?'integrations':undefined,notice,githubView,getRun:()=>run,openHome:()=>navigate('studio'),openProject:id=>openSourceControl(id),editProject:id=>navigate('edit/project/'+id)});
+    },workspace,{section:github?'integrations':modelRegistry?'models':undefined,notice,githubView,getRun:()=>run,openHome:()=>navigate('studio'),openProject:id=>openSourceControl(id),editProject:id=>navigate('edit/project/'+id)});
     else if(github) settingsPanel.open('integrations',notice,githubView);
+    else if(modelRegistry) settingsPanel.open('models');
     else settingsPanel.reload();
   }
 
@@ -313,7 +339,10 @@ async function view(name,id,initial){
 function locationView(){
   if(!config) return;
   const fragment=location.hash.slice(1);
+  if(fragment==='settings/models')return view('settings','models');
   if(fragment==='settings/github'||fragment.startsWith('settings/github/')) return view('settings',fragment.slice(9));
+  const quality=/^quality\/([a-f0-9-]{36})$/.exec(fragment);
+  if(quality&&runIdPattern.test(quality[1]))return view('quality',quality[1]);
   const application=/^edit\/(run|project)\/([a-f0-9-]{36})$/.exec(fragment);
   if(application&&runIdPattern.test(application[2]))return view('application',application.slice(1));
   if(fragment.startsWith('run/')){
@@ -328,6 +357,37 @@ function navigate(name){
   if(location.hash===fragment) return locationView();
   location.hash=fragment;
 }
+const bufferedDiagnostics=[];
+let lastDiagnostic=0;
+function sendClientDiagnostic(details){
+  const at=Date.now();
+  if(at-lastDiagnostic<500||typeof details?.message!=='string')return;
+  lastDiagnostic=at;
+  const fragment=location.hash.slice(1);
+  const target=/^(?:edit\/project|quality)\/([a-f0-9-]{36})$/.exec(fragment)?.[1];
+  const execution=details.execution??/^(?:run|edit\/run)\/([a-f0-9-]{36})$/.exec(fragment)?.[1];
+  const payload={source:details.source??'frontend',project:details.project??target,execution,
+    message:details.message.slice(0,1200),file:typeof details.file==='string'?details.file.slice(0,400):undefined,
+    stack:typeof details.stack==='string'?details.stack.slice(0,3800):undefined,line:details.line};
+  fetch('/api/quality/diagnostics',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+    .then(response=>{if(response.status===401&&bufferedDiagnostics.length<12)bufferedDiagnostics.push(payload);}).catch(()=>{});
+}
+window.addEventListener('studio:diagnostic',event=>sendClientDiagnostic(event.detail));
+window.addEventListener('message',event=>{
+  const frame=$('preview-body').querySelector('iframe');
+  if(!frame||event.source!==frame.contentWindow||event.origin!=='null'||event.data?.studioReleasePreview!==true)return;
+  const {message,stack,file,line}=event.data;
+  if(previewRun)sendClientDiagnostic({source:'preview',execution:previewRun,message,stack,file,line});
+});
+window.addEventListener('error',event=>sendClientDiagnostic({message:event.message,stack:event.error?.stack,file:event.filename,line:event.lineno}));
+window.addEventListener('unhandledrejection',event=>sendClientDiagnostic({
+  message:typeof event.reason==='string'?event.reason:event.reason?.message??'Unhandled frontend error.',stack:event.reason?.stack
+}));
+window.addEventListener('studio:quality-ready',()=>{
+  for(const payload of bufferedDiagnostics.splice(0)){
+    fetch('/api/quality/diagnostics',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).catch(()=>{});
+  }
+});
 window.addEventListener('hashchange',locationView);
 navButtons.forEach(button=>button.onclick=()=>navigate(button.dataset.view));
 

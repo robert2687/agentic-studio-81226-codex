@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chmod, cp, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { branchName, difference, fileList, git, gitAction, githubRemote, importFiles, inspect, mergePreview, normalizeRepo, projectId, workspaceFile, writeWorkspaceFile } from './git.mjs';
+import { branchName, difference, fileList, git, gitAction, githubRemote, importFiles, inspect, mergePreview, normalizeRepo, projectId, workspaceAsset, workspaceFile, writeWorkspaceFile } from './git.mjs';
 
 const apiOrigin='https://api.github.com';
 const oauthOrigin='https://github.com';
@@ -457,6 +457,19 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
     project:async id=>({project:get(id),...await inspect(path(id))}),
     listFiles:id=>fileList(path(get(id).id)),
     readFile:(id,name)=>workspaceFile(path(get(id).id),name),
+    captureTestSource:(id,include)=>exclusive(id,async()=>{
+      const cwd=path(get(id).id);
+      const files=new Map(),skipped=[];
+      let bytes=0;
+      for(const name of (await fileList(cwd)).filter(include)){
+        const asset=await workspaceAsset(cwd,name).catch(()=>{skipped.push(name);return null;});
+        if(!asset)continue;
+        bytes+=asset.length;
+        if(bytes>24_000_000)throw Error('The isolated source snapshot exceeds 24 MB.');
+        files.set(name,asset);
+      }
+      return {files,skipped};
+    }),
     diff:(id,body)=>difference(path(get(id).id),body),
     mergePreview:(id,target)=>mergePreview(path(get(id).id),target),
     writeFile:(id,body)=>exclusive(id,async()=>{

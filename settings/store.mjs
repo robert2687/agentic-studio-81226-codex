@@ -308,7 +308,7 @@ export function createSettings(filename) {
     reserving.set(token,{time:now.toISOString(),agent,cost:estimate});
     return ()=>reserving.delete(token);
   }
-  async function measured(provider,model,agent,payload,config,operation) {
+  async function measured(provider,model,agent,payload,config,operation,onUsage) {
     const inputEstimate=Buffer.byteLength(payload.system??'')+Buffer.byteLength(payload.prompt??'')+64;
     const release=model?budgetCheck(model,agent,inputEstimate,config.max_tokens,payload.images?.length):()=>{};
     const start=Date.now();
@@ -324,7 +324,9 @@ export function createSettings(filename) {
       const output=Number.isFinite(result?.output)?result.output:null;
       const cost=model && model.inputPrice!==null && model.outputPrice!==null && ok
         ? (model.inputPrice*(input??inputEstimate)+model.outputPrice*(output??Math.ceil((result?.text?.length??0)/3)))/1e6 : null;
-      usageAdd.run(stamp(),provider.name,model?.name??'—',agent,ok,input,output,cost,Date.now()-start);
+      const modelName=model?.name??'—';
+      usageAdd.run(stamp(),provider.name,modelName,agent,ok,input,output,cost,Date.now()-start);
+      onUsage?.({model:modelName,input,output,cost});
     }
   }
   async function testDraft(body) {
@@ -412,9 +414,10 @@ export function createSettings(filename) {
   }
   function hasRoute(role) {const configured=route(role),agent=agentProfile(role);return agent.enabled && agent.maxRequests>0 && Boolean(configured.primary||configured.fallback);}
   function vision(selection) {return candidates(selection,'planning').some(choice=>choice.model.capabilities.includes('images'));}
-  async function invoke(selection,agent,payload,validate=value=>value) {
+  async function invoke(selection,agent,payload,validate=value=>value,{maxRequests=8,onUsage,preferFallback=false}={}) {
     const matched=candidates(selection,agent).filter(choice=>!payload.images?.length||choice.model.capabilities.includes('images'));
     const policy=selection==='agent'?agentProfile(agent):null;
+    if(selection==='agent'&&preferFallback&&policy?.failure!=='stop'&&matched[0]?.config.fallback!==false)matched.reverse();
     let failure,requests=0;
     if(policy?.instructions) payload={...payload,system:payload.system+'\nAgent instructions: '+policy.instructions};
     for(const {model,provider,config} of matched) {
@@ -427,12 +430,12 @@ export function createSettings(filename) {
         if(config.fallback===false) break;
         continue;
       }
-      for(let attempt=0;attempt<=config.retries&&requests<(policy?.maxRequests??8);attempt++){
+      for(let attempt=0;attempt<=config.retries&&requests<Math.min(policy?.maxRequests??8,maxRequests);attempt++){
         requests++;
         payload.signal?.throwIfAborted();
         try{
           const credentials=secret(provider,model);
-          const result=await measured(provider,model,agent,payload,config,()=>generate(provider,model,credentials,config,payload));
+          const result=await measured(provider,model,agent,payload,config,()=>generate(provider,model,credentials,config,payload),onUsage);
           let value;
           try{value=validate(result.text);}
           catch{throw new ProviderError('invalid','The model returned an invalid application plan. Try a model that supports structured JSON.');}
@@ -441,7 +444,7 @@ export function createSettings(filename) {
           if(payload.signal?.aborted) throw error;
           failure=error;
           if(!['timeout','limited','unavailable','invalid'].includes(error.status)) break;
-          if(attempt<config.retries) await new Promise(resolve=>setTimeout(resolve,200*Math.pow(2,attempt)));
+          if(attempt<config.retries&&requests<Math.min(policy?.maxRequests??8,maxRequests)) await new Promise(resolve=>setTimeout(resolve,200*Math.pow(2,attempt)));
         }
       }
       if(config.fallback===false) break;

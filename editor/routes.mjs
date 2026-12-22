@@ -3,7 +3,7 @@ import { requireEditable } from './validation.mjs';
 import { editVisual, inspectVisual } from './visual.mjs';
 import { createTwoFilesPatch } from 'diff';
 
-function withDiff(changes){
+export function withDiff(changes){
   return changes.map(item=>{
     const patch=createTwoFilesPatch(item.path,item.path,item.before??'',item.after??'','','',{context:3,maxEditLength:5000});
     return {...item,patch:patch?'diff --git '+item.path+'\n'+patch:'This comparison is too large to display.'};

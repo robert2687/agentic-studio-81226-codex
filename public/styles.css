@@ -386,3 +386,47 @@ body[data-workspace-density=spacious] .stage{min-height:68px}
   .application-files,.application-inspector{grid-area:auto}
   .application-files .application-file-list{max-height:170px}
 }
+
+.orch-tabs,.orch-task summary{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.orch-tabs{border-bottom:1px solid var(--border);padding-bottom:10px}
+.orch-tabs .primary{margin-left:auto}
+.orch-tabs [aria-current=page]:not(.primary),.orch-run-list [aria-current=true]{border-color:var(--accent);color:var(--text);background:color-mix(in srgb,var(--accent) 15%,var(--panel))}
+.orch-agent-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:10px}
+.orch-agent-grid .config-card{margin:0;min-width:0}
+.orch-stats{grid-template-columns:repeat(auto-fit,minmax(104px,1fr))}
+.orch-history{display:grid;grid-template-columns:minmax(160px,1fr) minmax(0,3fr);gap:12px;align-items:start}
+.orch-run-detail,.orch-run-list{min-width:0}
+.orch-run-list .settings-actions{border-bottom:1px solid var(--border);margin-top:5px;padding:4px 0}
+.orch-run-list button,.orch-main .config-card>.settings-actions>button{white-space:normal;text-align:left;overflow-wrap:anywhere}
+.orch-task summary{cursor:pointer;min-height:24px}
+.orch-task summary strong{margin-right:auto;overflow-wrap:anywhere}
+.orch-task[open] summary{margin-bottom:10px}
+.orch-result,.orch-dialog pre{max-height:300px;overflow:auto;overflow-wrap:anywhere}
+.orch-attempts{color:var(--muted);font-size:.84rem;padding-left:18px}
+.orch-badge{display:inline-block;flex:none;padding:3px 8px;border:1px solid var(--border);border-radius:16px;font-size:.73rem;color:var(--muted);background:var(--bg)}
+.orch-badge[data-status=RUNNING]{color:var(--blue)}
+.orch-badge[data-status=COMPLETED]{color:var(--green)}
+.orch-badge[data-status=FAILED]{color:#ffadb9;background:#3f2a35}
+.orch-badge[data-status=WAITING_APPROVAL]{color:#ffd69a;background:#3c342b}
+.orch-dialog{width:min(750px,94vw);max-height:88vh;overflow:auto}
+@media(max-width:850px){.orch-history{grid-template-columns:minmax(0,1fr)}}
+
+.orch-field-help{min-width:0;margin-bottom:4px}
+.orch-field-help small{font-size:.76rem}
+
+.quality-tools{display:grid;gap:8px;margin-bottom:12px}
+.quality-tools .config-field{margin:0;min-width:min(100%,240px)}
+.quality-main{display:grid;gap:8px;min-width:0}
+.quality-main>.config-card{margin:0}
+.quality-test-list,.quality-events{display:grid;gap:6px;max-height:390px;overflow:auto}
+.quality-test-list>.config-field{display:flex;flex-flow:row wrap;align-items:center;gap:8px;margin:0;padding:6px 8px;border:1px solid var(--border);border-radius:7px;overflow-wrap:anywhere}
+.quality-test-list input[type=checkbox]{order:-1}
+.quality-test-list .config-description{margin-left:auto}
+.quality-case{border-top:1px solid var(--border);padding:8px 0}
+.quality-case summary{cursor:pointer;overflow-wrap:anywhere}
+.quality-case[data-result=fail] summary,.quality-badge[data-status=FAILED]{color:#ffadb9}
+.quality-case[data-result=pass] summary,.quality-badge[data-status=PASSED]{color:var(--green)}
+.quality-badge[data-status=RUNNING]{color:var(--blue)}
+.quality-log{max-height:280px;overflow:auto;overflow-wrap:anywhere}
+.quality-dialog{max-height:88vh;width:min(820px,94vw)}
+.quality-dialog .git-diff{max-height:265px}

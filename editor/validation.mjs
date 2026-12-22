@@ -74,9 +74,10 @@ async function browserScript(source,path,read){
 }
 
 const previewBootstrap=visual=>`(() => {
-  const post = (message) => parent.postMessage({ studioEditorPreview: true, message: String(message).slice(0, 500) }, '*');
-  addEventListener('error', event => post(event.message || 'An application resource failed to load.'));
-  addEventListener('unhandledrejection', event => post(event.reason?.message || event.reason || 'Unhandled application error.'));
+  const post = (message, stack, file, line) => parent.postMessage({studioEditorPreview:true,
+    message:String(message).slice(0,500),stack:typeof stack==='string'?stack.slice(0,3800):'',file,line}, '*');
+  addEventListener('error', event => post(event.message || 'An application resource failed to load.', event.error?.stack, event.filename, event.lineno));
+  addEventListener('unhandledrejection', event => post(event.reason?.message || event.reason || 'Unhandled application error.', event.reason?.stack));
   addEventListener('click', event => {
     const component = event.target.closest?.('[data-studio-component]');
     if (${visual} && component) {

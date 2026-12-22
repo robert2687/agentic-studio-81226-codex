@@ -6,20 +6,27 @@ import { renderPreview, updateTrackerStorage } from './prototype.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve, sep } from 'node:path';
 import { auditMutations, sqliteAuditSink } from './platform/audit.mjs';
-import { beginRequest, localRequestProblem, readJsonObject, requireSession, send, sendProblem } from './platform/http.mjs';
+import { beginRequest, HttpProblem, localRequestProblem, readJsonObject, requireSession, send, sendProblem, problem } from './platform/http.mjs';
 import { releaseWorkflows } from './platform/workflows.mjs';
 import { createSettings } from './settings/store.mjs';
 import { settingsRoutes } from './settings/routes.mjs';
 import { createSourceControl } from './source-control/github.mjs';
 import { sourceControlRoutes } from './source-control/routes.mjs';
 import { editorRoutes } from './editor/routes.mjs';
+import { createOrchestration } from './orchestration/store.mjs';
+import { orchestrationRoutes } from './orchestration/routes.mjs';
+import { taskTools } from './orchestration/tools.mjs';
+import { instrumentReleasePreview } from './quality/diagnostics.mjs';
+import { createQuality } from './quality/store.mjs';
+import { qualityRoutes } from './quality/routes.mjs';
+import { dockerRunner } from './quality/docker.mjs';
 import { previewFullStack } from './fullstack/generator.mjs';
 
 const port=Number(process.env.PORT ?? 4173);
 const dir=process.env.STUDIO_DATA_DIR?pathToFileURL(resolve(process.env.STUDIO_DATA_DIR)+sep):new URL('.studio-data/',import.meta.url);
 const saved=new Map();
 const active=new Map();
-const assets={'/':['index.html','text/html'], '/styles.css':['styles.css','text/css'], '/app.js':['app.js','text/javascript'], '/settings.js':['settings.js','text/javascript'], '/workspace.js':['workspace.js','text/javascript'], '/github.js':['github.js','text/javascript'], '/git-diff.js':['git-diff.js','text/javascript'],'/appearance.js':['appearance.js','text/javascript'],'/application-editor.js':['application-editor.js','text/javascript']};
+const assets={'/':['index.html','text/html'], '/styles.css':['styles.css','text/css'], '/app.js':['app.js','text/javascript'], '/settings.js':['settings.js','text/javascript'], '/workspace.js':['workspace.js','text/javascript'], '/github.js':['github.js','text/javascript'], '/git-diff.js':['git-diff.js','text/javascript'],'/appearance.js':['appearance.js','text/javascript'],'/application-editor.js':['application-editor.js','text/javascript'],'/orchestration.js':['orchestration.js','text/javascript'],'/quality.js':['quality.js','text/javascript']};
 await mkdir(dir,{recursive:true,mode:0o700});
 const settingsFile=fileURLToPath(new URL('settings.sqlite',dir));
 const settings=createSettings(settingsFile);
@@ -54,14 +61,73 @@ function publicRun(run,detail=false) {
   return {...data,hasFiles:run.status==='completed' && Boolean(files)};
 }
 
+async function startBuild(details,parentSignal){
+  parentSignal?.throwIfAborted();
+  if(active.size>=3)throw new HttpProblem(429,'build_queue_full','Three runs are already in progress.');
+  const run={...details,id:randomUUID(),title:'New build',createdAt:new Date().toISOString(),status:'running',completed:[],events:[],tokens:0};
+  const controller=new AbortController();
+  const signal=parentSignal?AbortSignal.any([parentSignal,controller.signal]):controller.signal;
+  active.set(run.id,controller);
+  try{await persist(run);}
+  catch(error){active.delete(run.id);throw error;}
+  saved.set(run.id,run);
+  const completion=execute(run,signal,settings).then(()=>{
+    if(run.status==='failed')recordQuality({source:'build',execution:run.id,message:run.events.at(-1)?.text??'Application build failed.',
+      stack:run.events.slice(-8).map(event=>event.text).join('\n')});
+    return persist(run);
+  }).finally(()=>active.delete(run.id));
+  completion.catch(error=>console.error('Run persistence failed',error.message));
+  return {run,completion};
+}
+
+const qualityFile=fileURLToPath(new URL('quality.sqlite',dir));
+const quality=createQuality(qualityFile,{sourceControl,runner:dockerRunner(),findRelease:id=>saved.get(id),runAutomation,models:settings.choices});
+await chmod(qualityFile,0o600);
+function recordQuality(event){
+  try{quality.record(event);}
+  catch{console.error('Studio could not record a diagnostic event.');}
+}
+const completedReleases=()=>[...saved.values()].filter(run=>run.status==='completed').sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
+  .slice(0,100).map(({id,title})=>({id,title}));
+const qualityApi=qualityRoutes(quality,{authorized:settingsApi.authorized,releases:completedReleases,
+  openRelease:id=>sourceControl.editor.openRun(id,sourceControl.openRunProject)
+});
+
+const orchestrationFile=fileURLToPath(new URL('agents.sqlite',dir));
+const orchestration=createOrchestration(orchestrationFile,{models:settings.choices,onFailure:recordQuality,runners:taskTools({
+  settings,sourceControl,runAutomation,build:async({brief,buildType},signal)=>{
+    settings.enforceWorkflow('generate');
+    const {run,completion}=await startBuild(normalize({brief,buildType,mode:'fast',route:'local'},settings),signal);
+    await completion;
+    return run;
+  }
+})});
+await chmod(orchestrationFile,0o600);
+const orchestrationApi=orchestrationRoutes(orchestration,{authorized:settingsApi.authorized,
+  projects:()=>sourceControl.status().projects.map(({id,name,remote})=>({id,name,repository:remote?.fullName??null})),
+  releases:completedReleases
+});
+
 const server=http.createServer(async(req,res)=>{
   const requestId=beginRequest(res);
   const rejected=localRequestProblem(req);
   if(rejected)return sendProblem(res,rejected);
+  let context={};
   try {
     const url=new URL(req.url,'http://localhost');
     const path=url.pathname;
     auditMutations(req,res,{requestId,pathname:path,append:audit});
+    const project=/^\/api\/(?:editor|github|quality)\/projects\/([a-f0-9-]{36})(?:\/|$)/.exec(path)?.[1];
+    const execution=/^\/api\/(?:runs|orchestration\/runs|quality\/runs)\/([a-f0-9-]{36})(?:\/|$)/.exec(path)?.[1];
+    context={project,execution,request:requestId};
+    const namespace=/^\/api\/(settings|github|editor|orchestration|quality|runs|config|prompts)(?:\/|$)/.exec(path)?.[1];
+    if(namespace)res.once('finish',()=>{
+      if(res.statusCode>=400&&res.statusCode!==401){
+        recordQuality({source:'api',...context,message:req.method+' /api/'+namespace+' returned HTTP '+res.statusCode+'.'});
+      }
+    });
+    if(path==='/api/quality'||path.startsWith('/api/quality/'))return await qualityApi(req,res,url);
+    if(path==='/api/orchestration'||path.startsWith('/api/orchestration/'))return await orchestrationApi(req,res,url);
     if(path.startsWith('/api/editor/')) return await editorApi(req,res,url);
     if(path==='/api/github'||path.startsWith('/api/github/')) return await githubApi(req,res,url);
     if(path==='/api/settings'||path.startsWith('/api/settings/')) return await settingsApi.handle(req,res,url);
@@ -78,13 +144,7 @@ const server=http.createServer(async(req,res)=>{
       settings.enforceWorkflow('generate');
       const details=normalize(await readJsonObject(req),settings);
       if(details.route==='agent'||details.route.startsWith('model:'))requireSession(req,settingsApi.authorized,'Open Settings to authorize configured model requests.');
-      if(active.size>=3) return send(res,429,{error:'Three runs are already in progress.'});
-      const run={...details,id:randomUUID(),title:'New build',createdAt:new Date().toISOString(),status:'running',completed:[],events:[],tokens:0};
-      const controller=new AbortController();
-      active.set(run.id,controller);
-      try { await persist(run); } catch(error) { active.delete(run.id); throw error; }
-      saved.set(run.id,run);
-      execute(run,controller.signal,settings).then(()=>persist(run)).catch(error=>console.error('Run persistence failed',error.message)).finally(()=>active.delete(run.id));
+      const {run}=await startBuild(details);
       return send(res,202,publicRun(run,true));
     }
     const match=/^\/api\/runs\/([\da-f-]{36})(?:\/(cancel|files|preview|zip))?$/.exec(path);
@@ -101,12 +161,14 @@ const server=http.createServer(async(req,res)=>{
         if(!action) return send(res,200,publicRun(run,true));
         if(run.status!=='completed' || !run.files) return send(res,409,{error:'Release files are unavailable.'});
         if(action==='files') return send(res,200,run.files);
-        if(action==='preview') return send(res,200,run.buildType==='full-stack'?previewFullStack(run.files):renderPreview(run.files),'text/html',{'Content-Security-Policy':"sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"});
+        if(action==='preview') return send(res,200,instrumentReleasePreview(run.buildType==='full-stack'?previewFullStack(run.files):renderPreview(run.files)),'text/html',{'Content-Security-Policy':"sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"});
         if(action==='zip') return send(res,200,zipFiles(run.files),'application/zip',{'Content-Disposition':'attachment; filename="agentic-build.zip"'});
       }
     }
     return send(res,404,{error:'Page not found.'});
   } catch(error) {
+    const failure=problem(error);
+    if(failure.status>=500)recordQuality({source:'backend',...context,message:failure.value.error});
     if(!res.headersSent && !res.destroyed) sendProblem(res,error);
   }
 });

@@ -23,7 +23,7 @@ async function copyExisting(){
       const contents=await readFile(join(source,entry));
       originals.set(entry,contents);
       await cp(join(source,entry),join(working,entry));
-    }else if(['settings.sqlite','github.sqlite'].includes(entry)){
+    }else if(['settings.sqlite','github.sqlite','agents.sqlite','quality.sqlite'].includes(entry)){
       const db=new DatabaseSync(join(source,entry),{readOnly:true});
       try{await backup(db,join(working,entry));}
       finally{db.close();}
@@ -98,7 +98,7 @@ try{
   assert.match(await api('/application-editor.js'),/mountApplicationEditor/);
   assert.ok((await api('/api/config')).routing.local);
   assert.ok((await api('/api/prompts/master-system')).content.length);
-  for(const endpoint of ['/api/settings','/api/github','/api/editor/projects']){
+  for(const endpoint of ['/api/settings','/api/github','/api/editor/projects','/api/quality']){
     assert.equal((await api(endpoint,{},401)).code,'session_required');
   }
   assert.equal((await api('/api/settings/session',{method:'POST',raw:'{ malformed'},400)).code,'invalid_json');
@@ -125,7 +125,21 @@ try{
   assert.ok(audit.some(entry=>entry.scope==='editor'&&entry.action==='PUT /api/editor/projects/:id/file'));
   assert.ok(audit.some(entry=>entry.scope==='settings'&&entry.status===400));
 
+  const qaPath='/api/quality/projects/'+project.id;
+  const checked=await api(qaPath+'/run',{method:'POST',json:{mode:'release',confirm:true}},202);
+  for(let attempt=0;attempt<80;attempt++){
+    const check=await api('/api/quality/runs/'+checked.id);
+    if(check.status==='PASSED'){
+      assert.equal(check.summary.passed,2);
+      break;
+    }
+    assert.ok(['RUNNING','QUEUED'].includes(check.status),'Release testing failed.');
+    await delay(100);
+  }
+  assert.equal((await api('/api/quality/runs/'+checked.id)).status,'PASSED');
+
   let calls=0;
+  const requests=[];
   provider=createServer(async(req,res)=>{
     const body=JSON.parse(await new Promise(resolve=>{
       const chunks=[];req.on('data',chunk=>chunks.push(chunk));
@@ -133,6 +147,7 @@ try{
     }));
     if(req.url!=='/api/chat'||body.model!=='foundation-fixture'){res.writeHead(400).end();return;}
     calls++;
+    requests.push(body);
     res.writeHead(200,{'Content-Type':'application/json'});
     res.end(JSON.stringify({message:{content:JSON.stringify({title:'Fixture Model Calculator',summary:'Model supplied the app plan.',kind:'calculator',theme:'violet'})},
       prompt_eval_count:12,eval_count:8}));
@@ -152,10 +167,43 @@ try{
   assert.equal(ai.tokens,20);
   assert.ok((await api('/api/settings/usage?range=today')).totals.requests>=1);
 
+  const planner=await api('/api/orchestration/agents',{method:'POST',json:{
+    name:'Orchestration fixture planner',model:'model:'+model.id,permissions:['sendContext']
+  }},201);
+  const reviewer=await api('/api/orchestration/agents',{method:'POST',json:{
+    name:'Orchestration fixture reviewer',model:'model:'+model.id,permissions:['receiveContext']
+  }},201);
+  const execution=await api('/api/orchestration/runs',{method:'POST',json:{title:'Orchestration fixture',confirmModel:true,tasks:[
+    {key:'plan',agent:planner.id,tool:'model',description:'Plan the demo.',expected:'A plan'},
+    {key:'review',agent:reviewer.id,tool:'model',description:'Review the plan.',expected:'A review',dependsOn:['plan'],handoff:true,approval:true}
+  ]}},202);
+  const executionPath='/api/orchestration/runs/'+execution.id;
+  const waitForExecution=async status=>{
+    for(let index=0;index<60;index++){
+      const state=await api(executionPath);
+      if(state.status===status)return state;
+      if(state.status==='FAILED'||state.status==='CANCELLED')throw Error('Orchestration terminated unexpectedly.');
+      await delay(100);
+    }
+    throw Error('Orchestration did not reach '+status+'.');
+  };
+  const pending=await waitForExecution('WAITING_APPROVAL');
+  assert.equal(calls,2);
+  const review=pending.tasks.find(item=>item.key==='review');
+  assert.equal(review.handoffs[0].sourceAgent.id,planner.id);
+  await api(executionPath+'/tasks/'+review.id+'/approval',{method:'POST',json:{decision:'approve'}});
+  const done=await waitForExecution('COMPLETED');
+  assert.equal(calls,3);
+  assert.match(requests.at(-1).messages.at(-1).content,/Fixture Model Calculator/);
+  assert.equal(done.usage[0].requests,2);
+  assert.equal(done.usage[0].input,24);
+
   await stop();
   api=await launch();
   await api('/api/settings/session',{method:'POST',json:{password}});
   assert.equal((await api('/api/settings')).general.mode,'fast');
+  assert.equal((await api(executionPath)).status,'COMPLETED');
+  assert.equal((await api('/api/quality/runs/'+checked.id)).status,'PASSED');
   assert.equal((await api('/api/editor/projects/'+project.id)).snapshots[0].title,'Smoke snapshot');
   assert.match((await api(projectPath+'/file?path=index.html')).contents,/smoke edit/);
   const remaining=new Set((await api('/api/runs')).map(run=>run.id));
@@ -164,14 +212,14 @@ try{
     const unchanged=(await readFile(join(source,name))).equals(baseline);
     assert.ok(unchanged,'The source release changed during verification.');
   }
-  for(const name of ['settings.sqlite','github.sqlite']){
+  for(const name of ['settings.sqlite','github.sqlite','agents.sqlite','quality.sqlite']){
     const db=new DatabaseSync(join(working,name),{readOnly:true});
     try{
-      assert.equal(db.prepare('PRAGMA user_version').get().user_version,2);
+      assert.equal(db.prepare('PRAGMA user_version').get().user_version,['agents.sqlite','quality.sqlite'].includes(name)?1:2);
       assert.equal(db.prepare('PRAGMA quick_check(1)').get().quick_check,'ok');
     }finally{db.close();}
   }
-  console.log('Verified startup and restart, existing routes and saved data, Settings, editor persistence, built-in generation, and model routing through a loopback Ollama fixture.');
+  console.log('Verified startup and restart, existing routes and saved data, Settings, editor persistence, release testing, built-in generation, and an approved model handoff through a loopback Ollama fixture.');
   console.log('Existing releases reopened:',existing.length,'Existing editable projects reopened:',projects.length);
 }finally{
   await stop();

@@ -33,6 +33,20 @@ Open **Projects → Edit Application** beside a released build, or select an imp
 
 The editor shares files with **Source Control**. Commit, branch, and explicitly approve pushes there. Connected projects can open their pull requests from the editor.
 
+## Agent Orchestration Center
+
+Open **Orchestration → Agents** to create a custom agent or start from one of the eight role templates. Choose a model from the registry or use the selected role’s Settings route. Set the fallback, timeout, model output limit, and permitted tools.
+
+In **New run**, add independent tasks for parallel execution or add dependencies for sequential execution. A dependent task can run after success, failure, or either outcome. Model tasks can retry within the agent’s attempt limit. Each model task requires authorization to send its task instructions. Results move between agents only when handoff is selected and both agents have the corresponding context permissions. Source reads target one explicit working-copy file.
+
+Use **Execution History** to inspect inputs, monitor attempts, approve or reject gated work, cancel a run, and open the resulting release. Generation tasks always wait for approval and use Studio’s existing built-in generator. Project inspection, source reads, and saved-release checks use their current services. Publishing and credential changes remain interactive in GitHub and Settings. Deployment execution and arbitrary commands are outside the tool catalog.
+
+The local `agents.sqlite` database preserves definitions, runs, tasks, decisions, and measured model usage. On restart, queued tasks and approval gates are retained. Interrupted running tasks are recorded as failed so Studio cannot accidentally repeat side effects. Token counts are provider-reported and estimated costs depend on configured model prices.
+
+## Testing and Debugging
+
+Open **Testing & Debugging** to run isolated project tests, inspect diagnostic events, generate test proposals, and approve fixes with a pre-change snapshot. The [Testing and Debugging guide](docs/testing-and-debugging.md) documents the Docker runtimes, test discovery, browser manifests, and approval flow.
+
 ## GitHub and source control
 
 1. Open **Settings → GitHub Integration** to connect an account, synchronize repositories, or import a public repository by its `owner/repository` name.
