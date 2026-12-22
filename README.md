@@ -11,7 +11,7 @@ npm ci
 npm start
 ```
 
-Open http://127.0.0.1:4173. Use **Use example** to start with a tracker brief. Run logs and releases are saved in `.studio-data/`. The [2.0 architecture inventory and foundation plan](docs/agentic-studio-2.0.md) covers module boundaries, migrations, and local verification.
+Open <http://127.0.0.1:4173>. Use **Use example** to start with a tracker brief. Run logs and releases are saved in `.studio-data/`. The [2.0 architecture inventory and foundation plan](docs/agentic-studio-2.0.md) covers module boundaries, migrations, and local verification.
 
 ### Verify an upgrade
 
@@ -81,7 +81,6 @@ Select **Clone GitHub Repository** from Home, Project Explorer, New Project, or 
 
 Clones go in Studio's managed `git-projects` directory. Each clone has a 180-second Git deadline, a 256 MiB or 40,000-file checkout limit, and a monitored 512 MiB disk limit. Studio does not initialize submodules, download Git LFS objects, or run project build scripts during cloning. [Git clone options](https://git-scm.com/docs/git-clone)
 
-
 1. Open **Settings → GitHub Integration** to connect an account, synchronize repositories, or import a public repository by its `owner/repository` name.
 2. Open **Source Control** from the workspace dock. Track a released build to create a local repository, or select an imported project. Edit working files, stage changes, inspect a diff, and commit.
 3. Connect the project to a repository before fetching, pulling, or pushing. Studio requires a clean working tree before pull, switch, or merge. Pull is fast-forward only. A merge can be reviewed and then committed separately. All pushes require confirmation.
@@ -118,7 +117,7 @@ You can upload supported text and source files or provide a public GitHub reposi
 
 1. Choose **Full-stack app**, enter a brief, and select **Start run**. Try “Build an inventory manager for tracking products, stock, and suppliers.”
 2. Use **Live preview** to try adding, editing, finding, and deleting records. Preview data lasts until the preview closes.
-3. Choose **Download ZIP** and extract the project. Run `npm start` in the extracted folder and open http://127.0.0.1:3000. Your records are stored in the project's `app.sqlite`.
+3. Choose **Download ZIP** and extract the project. Run `npm start` in the extracted folder and open <http://127.0.0.1:3000>. Your records are stored in the project's `app.sqlite`.
 
 The built-in generator covers common workflows such as inventory, contacts, bookings, books, expenses, and tasks. A configured model can design custom collections and fields. You can also attach an `app-schema.json` file with your own schema. A schema attachment takes precedence over model planning for full-stack builds.
 

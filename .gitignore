@@ -10,3 +10,11 @@ node_modules/
 !.env.example
 
 .cloudflare-tools/
+
+# Local Terraform files
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan

@@ -7,13 +7,13 @@ This setup runs one Node process on your Mac behind Cloudflare Tunnel and Access
 1. Use a domain managed in your Cloudflare account. Pick a dedicated hostname such as `studio.example.com`. Before creating DNS, [create a self-hosted Access application](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) for the entire hostname. Add an Allow policy for your exact email. Avoid bypass rules. Enable HTTPS redirection and bypass caching for the hostname.
 2. Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) on PATH or use the verified local binary in this checkout. From the project root, run the following commands in one shell.
 
-```sh
-export PATH="$PWD/.cloudflare-tools:$PATH"
-cloudflared tunnel login
-cloudflared tunnel create agentic-studio
-umask 077
-cp -n .env.example .env
-```
+   ```sh
+   export PATH="$PWD/.cloudflare-tools:$PATH"
+   cloudflared tunnel login
+   cloudflared tunnel create agentic-studio
+   umask 077
+   cp -n .env.example .env
+   ```
 
 3. Edit the ignored `.env` file. Set `STUDIO_PUBLIC_HOST` to the hostname alone, `STUDIO_SETTINGS_PASSWORD` to a unique random password of at least 16 characters, and `CF_TUNNEL_ID` to the new UUID. Set `CF_ACCESS_TEAM` to the prefix before `.cloudflareaccess.com` and `CF_ACCESS_AUD` to the application's audience tag. Preserve your existing `STUDIO_CREDENTIAL_KEY` if used. Keep the tunnel credentials at `~/.cloudflared/<UUID>.json`. Keep all secrets outside Git. For GitHub OAuth use the same HTTPS callback in GitHub and `STUDIO_GITHUB_CALLBACK_URL` ending in `/api/github/oauth/callback`.
 4. Run `npm run cloudflare:check`. This validates local configuration and credential file presence. It cannot verify the account policy. After confirming Access covers the whole hostname, run `cloudflared tunnel route dns agentic-studio studio.example.com` with your hostname.
