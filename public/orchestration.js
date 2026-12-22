@@ -207,7 +207,7 @@ export function mountOrchestration(root,{openSettings}){
     Object.assign(iterations,{min:1,max:6,required:true});
     Object.assign(tokens,{min:64,max:16000,required:true});
     const toolChecks=Object.entries(state.tools).map(([key,tool])=>[key,tool,checkbox(item?item.tools.includes(key):key==='model')]);
-    const permissions=[['sendContext','Allow sharing this agent’s output in handoffs'],['receiveContext','Allow receiving explicitly selected handoff context']]
+    const permissions=[['sendContext','Allow sharing this agent’s output in handoffs'],['receiveContext','Allow receiving selected handoffs and project knowledge']]
       .map(([key,label])=>[key,label,checkbox(item?.permissions.includes(key))]);
     template.onchange=()=>{
       if(template.value==='')return;
@@ -319,6 +319,7 @@ export function mountOrchestration(root,{openSettings}){
     }
     if(task.result){
       section.append(node('pre',task.result.text,'orch-result'));
+      if(task.result.references)section.append(node('pre',JSON.stringify(task.result.references,null,2),'orch-result'));
       if(task.result.release)section.append(link('Open release','#run/'+task.result.release));
       if(task.result.project)section.append(row(link('Open Application Editor','#edit/project/'+task.result.project),
         ...(task.result.repository?[link('Open GitHub Manager','#settings/github/pulls/'+task.result.project)]:[])));
@@ -424,7 +425,7 @@ export function mountOrchestration(root,{openSettings}){
     const next=button('Add sequential task',()=>{draft.tasks.push(newTask([draft.tasks.at(-1).key]));render();});
     next.disabled=add.disabled;
     const submit=node('button','Start run','primary');submit.type='submit';
-    form.append(row(add,next),...(draft.tasks.some(task=>task.tool==='model')?[field('Authorize sending task instructions and selected context to configured models',consent)]:[]),row(submit));
+    form.append(row(add,next),...(draft.tasks.some(task=>task.tool==='model')?[field('Authorize sending task instructions, assigned prompts and selected project knowledge or handoffs to configured models',consent)]:[]),row(submit));
     form.onsubmit=event=>{
       event.preventDefault();
       perform(submit,async()=>{
@@ -440,6 +441,11 @@ export function mountOrchestration(root,{openSettings}){
       control.oninput=()=>{task.input[key]=control.value;};
       return field(name,control);
     };
+    if(task.tool==='model'){
+      const scope=select([['','Global assignment · no documents'],...state.projects.map(p=>[p.id,p.name])],task.input.project??'');
+      scope.onchange=()=>{task.input.project=scope.value;};
+      return [field('Prompt assignment · project knowledge goes to the configured model',scope)];
+    }
     if(task.tool==='project'||task.tool==='file'){
       const project=select([['','Choose working project'],...state.projects.map(item=>[item.id,item.name])],task.input.project??'');
       return [inputField('Working project','project',project),...(task.tool==='file'?[inputField('Project-relative source path','path',input(task.input.path))]:[])];

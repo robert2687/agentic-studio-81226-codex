@@ -1,3 +1,6 @@
+import { createWorkflows } from './workflows/store.mjs';
+import { targets } from './workflows/deploy.mjs';
+import { createLibrary } from './library.mjs';
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
@@ -29,7 +32,7 @@ const port=Number(process.env.PORT ?? 4173);
 const dir=process.env.STUDIO_DATA_DIR?pathToFileURL(resolve(process.env.STUDIO_DATA_DIR)+sep):new URL('.studio-data/',import.meta.url);
 const saved=new Map();
 const active=new Map();
-const assets={'/':['index.html','text/html'], '/styles.css':['styles.css','text/css'], '/app.js':['app.js','text/javascript'], '/settings.js':['settings.js','text/javascript'], '/workspace.js':['workspace.js','text/javascript'], '/github.js':['github.js','text/javascript'], '/git-diff.js':['git-diff.js','text/javascript'],'/appearance.js':['appearance.js','text/javascript'],'/application-editor.js':['application-editor.js','text/javascript'],'/orchestration.js':['orchestration.js','text/javascript'],'/quality.js':['quality.js','text/javascript'],'/technical.js':['technical.js','text/javascript']};
+const assets={'/workflows.js':['workflows.js','text/javascript'],'/library.js':['library.js','text/javascript'],'/':['index.html','text/html'], '/styles.css':['styles.css','text/css'], '/app.js':['app.js','text/javascript'], '/settings.js':['settings.js','text/javascript'], '/workspace.js':['workspace.js','text/javascript'], '/github.js':['github.js','text/javascript'], '/git-diff.js':['git-diff.js','text/javascript'],'/appearance.js':['appearance.js','text/javascript'],'/application-editor.js':['application-editor.js','text/javascript'],'/orchestration.js':['orchestration.js','text/javascript'],'/quality.js':['quality.js','text/javascript'],'/technical.js':['technical.js','text/javascript']};
 await mkdir(dir,{recursive:true,mode:0o700});
 const settingsFile=fileURLToPath(new URL('settings.sqlite',dir));
 const settings=createSettings(settingsFile);
@@ -96,9 +99,13 @@ const qualityApi=qualityRoutes(quality,{authorized:settingsApi.authorized,releas
   openRelease:id=>sourceControl.editor.openRun(id,sourceControl.openRunProject)
 });
 
+const libraryFile=fileURLToPath(new URL('library.sqlite',dir));
+const library=createLibrary(libraryFile,{settings,projects:()=>sourceControl.status().projects.map(({id,name})=>({id,name})),
+  agents:()=>orchestration.overview().agents});
+await chmod(libraryFile,0o600);
 const orchestrationFile=fileURLToPath(new URL('agents.sqlite',dir));
-const orchestration=createOrchestration(orchestrationFile,{models:settings.choices,onFailure:recordQuality,runners:taskTools({
-  settings,sourceControl,runAutomation,build:async({brief,buildType},signal)=>{
+const orchestration=createOrchestration(orchestrationFile,{pin:library.pin,models:settings.choices,onFailure:recordQuality,runners:taskTools({
+  library,settings,sourceControl,runAutomation,build:async({brief,buildType},signal)=>{
     settings.enforceWorkflow('generate');
     const {run,completion}=await startBuild(normalize({brief,buildType,mode:'fast',route:'local'},settings),signal);
     await completion;
@@ -118,6 +125,11 @@ const technicalDatabase=await databaseService(technicalStore,fileURLToPath(new U
 const technicalApi=technicalRoutes({authorized:settingsApi.authorized,store:technicalStore,database:technicalDatabase,sourceControl,settings,
   port:()=>server.address().port,getRelease:id=>saved.get(id),releases:completedReleases});
 
+const workflowFile=fileURLToPath(new URL('workflows.sqlite',dir));
+const workflows=createWorkflows(workflowFile,{settings,sourceControl,orchestration,library,releases:completedReleases,
+  findRelease:id=>saved.get(id),checkRelease:runAutomation,adapters:await targets()});
+await chmod(workflowFile,0o600);
+
 const server=http.createServer(async(req,res)=>{
   const requestId=beginRequest(res);
   const rejected=localRequestProblem(req);
@@ -136,6 +148,15 @@ const server=http.createServer(async(req,res)=>{
         recordQuality({source:'api',...context,message:req.method+' /api/'+namespace+' returned HTTP '+res.statusCode+'.'});
       }
     });
+    if(path==='/api/workflows'&&req.method==='POST'){
+      requireSession(req,settingsApi.authorized,'Open Settings for a local session.');
+      const body=await readJsonObject(req,{limit:180000});
+      return send(res,200,await workflows.action(body));
+    }
+    if(path==='/api/library'&&req.method==='POST'){
+      requireSession(req,settingsApi.authorized,'Open Settings for a local session.');
+      return send(res,200,await library.action(await readJsonObject(req,{limit:180000})));
+    }
     if(path==='/api/technical'||path.startsWith('/api/technical/'))return await technicalApi(req,res,url);
     if(path==='/api/quality'||path.startsWith('/api/quality/'))return await qualityApi(req,res,url);
     if(path==='/api/orchestration'||path.startsWith('/api/orchestration/'))return await orchestrationApi(req,res,url);

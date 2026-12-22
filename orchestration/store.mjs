@@ -10,7 +10,7 @@ const roleNames=new Set(templates.map(template=>template.routeRole));
 const maxActiveRuns=12;
 const maxTasks=16;
 
-export function createOrchestration(filename,{models,runners,concurrency=4,onFailure=()=>{}}){
+export function createOrchestration(filename,{models,runners,pin=()=>({}),concurrency=4,onFailure=()=>{}}){
   const db=new DatabaseSync(filename);
   try{
     migrate(db,'Orchestration',[`
@@ -122,12 +122,15 @@ export function createOrchestration(filename,{models,runners,concurrency=4,onFai
         description:sharedText(text(entry.description,4000,'task description')),expected:sharedText(text(entry.expected,700,'expected output')),
         input:toolInput(entry.tool,entry.input??{}),depends,condition,handoff,
         approvalRequired:entry.approval===true||entry.tool==='generate',approval:null,status:'QUEUED',attempt:0,attempts:[],created:now()};
+      if(entry.tool==='model')task.input=pin(definition,entry.input??{});
       indexed.set(entry.key,task);
     }
     for(const task of indexed.values()){
       for(const key of task.depends){
         const dependency=indexed.get(key);
         if(!dependency||dependency===task)throw rejected('Task dependencies must refer to other tasks in this run.');
+        if(task.handoff&&dependency.tool==='model'&&dependency.input.project&&dependency.input.project!==task.input.project)
+          throw rejected('Project knowledge handoffs must stay in the same project.');
         if(task.handoff&&!dependency.agent.permissions.includes('sendContext'))throw rejected('Every handoff source needs permission to send results.');
       }
       if(!task.depends.length&&task.condition!=='success')throw rejected('A conditional task needs a dependency.');

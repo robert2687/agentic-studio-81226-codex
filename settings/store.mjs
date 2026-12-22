@@ -414,13 +414,15 @@ export function createSettings(filename) {
   }
   function hasRoute(role) {const configured=route(role),agent=agentProfile(role);return agent.enabled && agent.maxRequests>0 && Boolean(configured.primary||configured.fallback);}
   function vision(selection) {return candidates(selection,'planning').some(choice=>choice.model.capabilities.includes('images'));}
-  async function invoke(selection,agent,payload,validate=value=>value,{maxRequests=8,onUsage,preferFallback=false}={}) {
+  async function invoke(selection,agent,payload,validate=value=>value,{maxRequests=8,onUsage,preferFallback=false,forModel}={}) {
     const matched=candidates(selection,agent).filter(choice=>!payload.images?.length||choice.model.capabilities.includes('images'));
     const policy=selection==='agent'?agentProfile(agent):null;
     if(selection==='agent'&&preferFallback&&policy?.failure!=='stop'&&matched[0]?.config.fallback!==false)matched.reverse();
     let failure,requests=0;
-    if(policy?.instructions) payload={...payload,system:payload.system+'\nAgent instructions: '+policy.instructions};
+    const basePayload=payload;
     for(const {model,provider,config} of matched) {
+      payload=forModel?{...basePayload,...forModel(model.name)}:basePayload;
+      if(policy?.instructions) payload={...payload,system:payload.system+'\nAgent instructions: '+policy.instructions};
       config.max_tokens=Math.min(config.max_tokens,model.max,payload.max??Infinity);
       if(policy?.failure==='stop')config.fallback=false;
       if(['models','built-in'].includes(policy?.failure))config.fallback=true;

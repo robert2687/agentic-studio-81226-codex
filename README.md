@@ -122,3 +122,19 @@ Full-stack exports listen on the loopback interface and are designed for one use
 ```sh
 npm test
 ```
+
+### Prompt library and project knowledge
+
+Open **Prompt library** (`/#library`) using your local Settings session. Studio stores the registry, document index, assignments and test history in `library.sqlite` under the Studio data directory. This is local single-user storage. Anyone authorized for that Studio session can access its working projects. Keep sensitive information out of templates, variable values, documents and saved responses.
+
+1. In **Prompts**, create a template or copy a built-in file. Use `{{task_description}}` and other required placeholders. **Versions** compares content and restores any prior revision as a new version.
+2. Select an existing working project. In **Knowledge**, paste a document and supply a citation. Search uses SQLite FTS5 prefix matching across titles and text. Search results do not automatically enter model requests.
+3. Create a model agent in **Agent Orchestration** and enable receiving context if needed. In **Assignments**, choose instructions and explicitly select documents. Preview the context before saving. The knowledge budget estimates one token per serialized UTF-8 byte and excludes other prompt text, handoffs and output. Oversized selections block submission. Actual usage comes from provider responses.
+4. Choose the same project on a model task. Global assignments apply only to unscoped tasks. Project assignments pin revisions until resaved. A changed assignment requires a queued task to be resubmitted. Project knowledge cannot be handed off to another project or a global model task. Assignments apply to orchestration model tasks. Built-in generation remains separate.
+5. The agent supplies its role, task description and resolved model name. The selected project supplies its name. Enter other variables such as `selected_files` as text. No project files are read implicitly. **Test lab** runs the selected template independently of assignments. Confirm the selected models and documents before dispatch. The comparison shows the last 30 trials in the selected scope filtered by prompt. The optional phrase check is case-sensitive and deterministic. Missing provider counts and unpriced costs are shown as unknown.
+
+Deletion removes an item from the active registry and search index. Historical revisions and test records remain on disk.
+
+### Workflows, extensions and deployment
+
+Open **Workflows** (`/#workflows`) using your local Settings session. The initial workflow converts “Hello Studio” to uppercase. Select **Save & run** to inspect the result in Monitor. [Workflow and deployment guide](docs/workflows.md) covers branching, extension permissions, service configuration and approval.

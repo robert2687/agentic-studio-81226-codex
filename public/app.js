@@ -69,7 +69,7 @@ $('model-route').onchange=()=>{
   route=$('model-route').value;
   storage.write('agentic-route',route);
 };
-const names={studio:'Home',history:'Projects',application:'Edit Application',orchestration:'Agent Orchestration',quality:'Testing & Debugging',technical:'Technical Studio',session:'Active Session',library:'Prompt library',settings:'Settings'};
+const names={workflows:'Workflows',studio:'Home',history:'Projects',application:'Edit Application',orchestration:'Agent Orchestration',quality:'Testing & Debugging',technical:'Technical Studio',session:'Active Session',library:'Prompt library',settings:'Settings'};
 const modes={professional:'Professional',fast:'Fast',premium:'Premium',plan:'Planning only'};
 const runIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const statusText={running:'In progress',completed:'Released',planned:'Plan ready',failed:'Failed',cancelled:'Cancelled',interrupted:'Interrupted'};
@@ -238,13 +238,14 @@ $('history-status').onchange=renderHistory;
 let currentView;
 let orchestrationPanel;
 let qualityPanel;
-let technicalPanel;
+let technicalPanel,workflowPanel;
 async function view(name,id,initial){
   const navigation={};
   currentView=navigation;
   workspace.setView(name);
   if(name!=='orchestration')orchestrationPanel?.close();
   if(name!=='quality')qualityPanel?.close();
+  if(name!=='workflows')workflowPanel?.close();
   if(name!=='technical')technicalPanel?.close();
   const panelId=name==='session'?'studio':name;
   for(const panel of document.querySelectorAll('.view')) panel.hidden=panel.id!==panelId;
@@ -322,6 +323,14 @@ async function view(name,id,initial){
       if(currentView===navigation)$('technical-status').textContent='Technical Studio could not load. Restart local Studio after installing the update.';
     }
   }
+  if(name==='workflows'){
+    try{
+      const {mountWorkflows}=await import('./workflows.js');
+      if(currentView!==navigation)return;
+      workflowPanel??=mountWorkflows($('flow-body'));
+      await workflowPanel.open();
+    }catch(error){$('flow-body').textContent=error.message;workflowPanel=undefined;}
+  }
   if(name==='library' && config){
     const rows=node('div',undefined,'rows');
     for(const prompt of config.prompts){
@@ -330,6 +339,10 @@ async function view(name,id,initial){
       rows.append(button);
     }
     $('prompt-list').replaceChildren(rows);
+    try{
+      const {mountLibrary}=await import('./library.js');
+      await mountLibrary($('library-body'),config.prompts);
+    }catch(error){$('library-body').textContent=error.message;}
   }
   if(name==='settings' && config){
     const github=typeof id==='string' && id.startsWith('github');

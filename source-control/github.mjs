@@ -23,11 +23,11 @@ const errors={
   429:'GitHub is rate limiting requests. Try again later.'
 };
 
-async function github(path,token,{method='GET',body}={}){
+async function github(path,token,{method='GET',body,signal}={}){
   const url=new URL(apiOrigin+path);
   let response;
   try{
-    response=await fetch(url,{method,signal:AbortSignal.timeout(15000),redirect:'error',headers:{
+    response=await fetch(url,{method,signal:AbortSignal.any([AbortSignal.timeout(15000),...(signal?[signal]:[])]),redirect:'error',headers:{
       Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'Agentic-Studio',
       ...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})
     },...(body?{body:JSON.stringify(body)}:{})});
@@ -257,12 +257,12 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
     try{return await fn();}
     finally{locks.delete(id);}
   }
-  async function createProject(body){
+  async function createProject(body,starterFiles){
     const run=body.run||null;
     if(run&&!projectId.test(run)) throw Error('Invalid Studio run.');
     return exclusive(run??randomUUID(),async()=>{
       if(run&&projectForRun.get(run)) throw Error('This build already has a source control project.');
-      const files=run?buildFiles(run):null;
+      const files=run?buildFiles(run):starterFiles;
       if(run&&!files) throw Error('Open a released build before creating a source control project.');
       const name=typeof body.name==='string'?body.name.trim().slice(0,100):'';
       const remote=body.repository?await describe(body.account,body.repository):null;
@@ -321,9 +321,9 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
     return {pull:pullSummary(pull),files:files.map(file=>({path:file.filename,status:file.status,additions:file.additions,deletions:file.deletions,patch:file.patch??''})),
       reviews:reviews.map(review=>({user:review.user?.login??'Unknown',state:review.state,body:review.body??'',time:review.submitted_at}))};
   }
-  async function listActions(id){
+  async function listActions(id,signal){
     const project=await githubProject(id);
-    const data=await api(project.account,project.path+'/actions/runs?per_page=30');
+    const data=await api(project.account,project.path+'/actions/runs?per_page=30',{signal});
     return data.workflow_runs.map(item=>({name:item.name??item.display_title,status:item.status,conclusion:item.conclusion,branch:item.head_branch,
       event:item.event,started:item.created_at,url:item.html_url}));
   }
@@ -450,7 +450,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
   }
   const editor=createEditor({db,getProject:get,projectPath:path,exclusive,settings,duplicate,runInfo});
   return {
-    editor,openRunProject,
+    editor,openRunProject,createStarter:(name,files)=>createProject({name},files),
     status,startOAuth,finishOAuth,connectToken,disconnect:id=>{if(!dropAccount.run(id).changes)throw Error('GitHub account not found.');},
     repoList,describe,createRepo,createProject,projectRemote,action,suggest,syncBuild,listPulls,pullDetails,listActions,createPull,reviewPull,publish,
     publishPreview:id=>publishPreview(path(get(id).id)),

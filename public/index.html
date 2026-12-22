@@ -20,6 +20,7 @@
       <button type="button" class="nav" data-view="orchestration"><span data-icon="cpu"></span><span class="nav-label">Orchestration</span></button>
       <button type="button" class="nav" data-view="quality"><span data-icon="check"></span><span class="nav-label">Testing &amp; Debugging</span></button>
       <button type="button" class="nav" data-view="technical"><span data-icon="flow"></span><span class="nav-label">Technical Studio</span></button>
+      <button type="button" class="nav" data-view="workflows"><span data-icon="flow"></span><span class="nav-label">Workflows</span></button>
       <button type="button" class="nav" data-view="library"><span data-icon="terminal"></span><span class="nav-label">Prompt library</span></button>
     </nav>
     <div class="sidebar-bottom">
@@ -141,7 +142,11 @@
           </div>
         </div>
       </section>
-      <section id="library" class="view" hidden><div class="intro"><h1>Prompt library</h1><p>Browse the master brief and the specialist prompts.</p></div><div class="panel collection" id="prompt-list"></div></section>
+      <section id="workflows" class="view" hidden>
+        <div class="intro"><h1>Workflows</h1><p>Connect tasks, review executions and publish approved releases.</p></div>
+        <div id="flow-body"></div>
+      </section>
+      <section id="library" class="view" hidden><div class="intro"><h1>Prompt library</h1><p>Manage instructions, project knowledge and model comparisons.</p></div><div id="library-body"></div><details><summary>Built-in prompt files</summary><div class="panel collection" id="prompt-list"></div></details></section>
       <section id="settings" class="view" hidden><div class="intro"><h1>Settings</h1><p>Manage Studio configuration, integrations, and workspace preferences.</p></div><section class="panel" id="workspace-settings"><div class="panel-heading"><span class="square violet" data-icon="settings"></span><div><h2>Configuration center</h2></div></div><div id="settings-body"></div></section></section>
     </main>
     <div id="workspace-dock" class="workspace-dock" role="region" aria-label="Workspace panel dock"></div>
