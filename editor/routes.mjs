@@ -1,3 +1,4 @@
+import { createVitePreview } from './vite-preview.mjs';
 import { problem, requireSession } from '../platform/http.mjs';
 import { requireEditable } from './validation.mjs';
 import { editVisual, inspectVisual } from './visual.mjs';
@@ -14,10 +15,20 @@ const previewPolicy="sandbox allow-scripts; default-src 'none'; script-src 'unsa
 
 export function editorRoutes(service,{authorized,send,readBody}){
   const editor=service.editor;
+  const vite=createVitePreview(service);
   return async function handle(request,response,url){
     const {pathname,searchParams}=url;
     const method=request.method;
     const reply=(status,data)=>send(response,status,data);
+    const asset=/^\/api\/editor\/vite-preview\/([a-f0-9-]{36})\/(.+)$/.exec(pathname);
+    if(asset&&method==='GET'){
+      const output=vite.asset(asset[1],asset[2]);
+      if(!output)return reply(404,{error:'This preview expired. Build it again.'});
+      return send(response,200,output.body,output.type,{
+        'Access-Control-Allow-Origin':'*',
+        'Content-Security-Policy':"sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+      });
+    }
     requireSession(request,authorized,'Open Settings to authorize application editing.');
     if(pathname==='/api/editor/projects'&&method==='GET')return reply(200,service.status().projects);
     const route=/^\/api\/editor\/(run|projects)\/([a-f0-9-]{36})(?:\/([a-z-]+))?$/.exec(pathname);
@@ -37,6 +48,10 @@ export function editorRoutes(service,{authorized,send,readBody}){
       }
       if(method==='PUT'&&action==='file')return reply(200,await editor.save(id,await readBody(request)));
       if(method==='POST'){
+        if(action==='vite-build'){
+          if((await readBody(request,{limit:1024})).confirm!==true)throw Error('Explicitly approve building the imported project.');
+          return reply(201,await vite.build(id));
+        }
         if(action==='compare-file'){
           const {path,contents}=await readBody(request);
           requireEditable(path);

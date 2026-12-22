@@ -97,15 +97,17 @@ test('AI proposals validate selected files and do not write until separately app
 test('working previews bundle local modules and report invalid source without invoking a project server',async()=>{
   const files={
     'public/index.html':'<!doctype html><body><main>Hello</main><iframe src="http://example.test"></iframe><script type="module" src="./app.ts"></script></body>',
-    'public/app.ts':'import {value} from "./data.ts"; document.body.append("Count "+value);',
-    'public/data.ts':'export const value:number=7;'
+    'public/app.ts':'import {value} from "./data"; import "./app.css"; document.body.append("Count "+value);',
+    'public/data/index.ts':'export const value:number=7;',
+    'public/app.css':'main { color: rebeccapurple; }'
   };
   const read=async name=>{assert.ok(Object.hasOwn(files,name),name);return files[name];};
-  const output=await renderWorkingPreview('public/index.html',read,{visual:true});
+  const output=await renderWorkingPreview('public/index.html',read,{visual:true,files:new Set(Object.keys(files))});
   assert.match(output,/data-studio-component="body\.0"/);
   assert.match(output,/Count /);
+  assert.match(output,/<style>[^<]*rebeccapurple/);
   assert.doesNotMatch(output,/<iframe|example\.test/);
   assert.equal((await validateFile('broken.js','const x = ;'))[0].severity,'error');
   files['public/app.ts']='import outside from "unknown-package"; outside();';
-  assert.match(await renderWorkingPreview('public/index.html',read),/Package imports require an external build/);
+  assert.match(await renderWorkingPreview('public/index.html',read),/Package import "unknown-package" requires an isolated project build/);
 });

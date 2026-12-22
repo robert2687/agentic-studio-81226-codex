@@ -269,7 +269,7 @@ export function createEditor({db,getProject,projectPath,exclusive,settings,dupli
     const meta=await describeFiles(id);
     const path=requireEditable(entry||meta.entry);
     if(!path.endsWith('.html'))throw Error('Choose an HTML entry file for preview.');
-    return renderWorkingPreview(path,name=>mustRead(id,name),{visual,fullStack:runInfo(meta.project.run??meta.project.editorSourceRun)?.buildType==='full-stack'||meta.files.includes('schema.json')&&meta.files.includes('data.mjs')});
+    return renderWorkingPreview(path,name=>mustRead(id,name),{visual,files:new Set(meta.files),fullStack:runInfo(meta.project.run??meta.project.editorSourceRun)?.buildType==='full-stack'||meta.files.includes('schema.json')&&meta.files.includes('data.mjs')});
   }
   return {describe,read:mustRead,readOptional:read,format:(id,body)=>{cwd(id);return formatFile(body.path,body.contents);},
     validate:(id,body)=>{cwd(id);checkContent(body.contents);if(typeof body.contents!=='string')throw Error('Choose a text file.');return validateFile(requireEditable(body.path),body.contents);},

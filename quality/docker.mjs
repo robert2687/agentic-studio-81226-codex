@@ -15,7 +15,7 @@ const browserHarness=fileURLToPath(new URL('./browser.mjs',import.meta.url));
 const limit=2_000_000;
 const env=()=>({PATH:process.env.PATH,HOME:process.env.HOME,LC_ALL:'C'});
 
-function docker(args,{timeout=8000,signal,host}={}){
+export function docker(args,{timeout=8000,signal,host}={}){
   return new Promise((resolve,reject)=>{
     if(signal?.aborted){reject(signal.reason);return;}
     const child=spawn('docker',args,{env:{...env(),...(host?{DOCKER_HOST:host}:{})},stdio:['ignore','pipe','pipe']});
@@ -39,7 +39,7 @@ function docker(args,{timeout=8000,signal,host}={}){
   });
 }
 
-async function requirements(image){
+export async function requirements(image){
   if(!/^[a-zA-Z0-9][a-zA-Z0-9._/@:-]{0,180}$/.test(image))throw Error('The configured test image reference is invalid.');
   const context=await docker(['context','inspect','--format','{{.Endpoints.docker.Host}}']);
   const host=context.stdout.trim();

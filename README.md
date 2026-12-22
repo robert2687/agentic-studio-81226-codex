@@ -41,6 +41,10 @@ Open **Projects → Edit Application** beside a released build, or select an imp
 
 The editor shares files with **Source Control**. Commit, branch, and explicitly approve pushes there. Connected projects can open their pull requests from the editor.
 
+### Isolated Vite preview
+
+For an imported Vite project with a standalone npm lockfile, open **Live Preview** and choose **Build Vite Preview**. Studio uses the saved files and a local Docker `node:22-bookworm-slim` image. Dependency installation uses the npm registry with lifecycle scripts disabled. The Vite build runs offline, and the resulting static files open in the sandboxed editor frame. Runtime network requests and host credentials are unavailable. Rebuild to include saved changes.
+
 ## Agent Orchestration Center
 
 Open **Orchestration → Agents** to create a custom agent or start from one of the eight role templates. Choose a model from the registry or use the selected role’s Settings route. Set the fallback, timeout, model output limit, and permitted tools.

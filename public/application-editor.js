@@ -337,6 +337,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     previewFrame=frame;
     return frame;
   }
+  const builtPreviews=new Map();
   function renderPreview(){
     const html=project.files.filter(name=>/\.html$/i.test(name));
     if(!html.length){area.surface.replaceChildren(make('p','This project has no HTML entry. Open its source in Code Editor.','config-description'));return;}
@@ -344,11 +345,29 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     picker.onchange=()=>{entry=picker.value;remember();renderPreview();};
     const display=options([['desktop','Desktop'],['tablet','Tablet'],['mobile','Mobile']],viewport);
     const frame=frameFor(picker.value);
+    const id=project.project.id;
+    const built=builtPreviews.get(id);
+    if(built)frame.src=built;
     display.onchange=()=>{viewport=display.value;frame.dataset.viewport=viewport;remember();};
     const stage=make('div',undefined,'application-preview');
     stage.append(frame);
     area.surface.replaceChildren(row(field('HTML entry',picker),field('Viewport',display),
-      button('Refresh',()=>{refreshToken++;renderPreview();}),button('Full screen',()=>stage.requestFullscreen().catch(error=>status(error.message,true)))),
+      button('Refresh',()=>{refreshToken++;renderPreview();}),
+      ...(project.files.includes('package-lock.json')?[button('Build Vite Preview',async control=>{
+        if(!window.confirm('Install locked npm packages and build the saved project in Docker? The build runs offline without host credentials.'))return;
+        control.disabled=true;status('Building an isolated Vite preview…');
+        try{
+          const response=await fetch('/api/editor/projects/'+id+'/vite-build',{method:'POST',
+            headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:true})});
+          const result=await response.json();
+          if(!response.ok)throw Error(result.error);
+          builtPreviews.set(id,result.url);
+          if(project?.project.id===id&&mode==='preview'){renderPreview();status('Isolated Vite preview built.');}
+        }catch(error){if(project?.project.id===id)status(error.message,true);}
+        finally{control.disabled=false;}
+      },'primary')]:[]),
+      ...(built?[button('Source Preview',()=>{builtPreviews.delete(id);renderPreview();})]:[]),
+      button('Full screen',()=>stage.requestFullscreen().catch(error=>status(error.message,true)))),
       stage);
     area.inspector.replaceChildren(make('p','Preview uses saved source in an isolated frame. Project servers and external requests are unavailable.','config-description'));
   }

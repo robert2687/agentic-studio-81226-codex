@@ -49,28 +49,38 @@ export async function validateFile(path,contents){
   }
 }
 
-function workspaceAsset(value,from=''){
+function workspaceAsset(value,from='',editable=true){
   if(typeof value!=='string'||/^(?:[a-z][a-z+.-]*:|\/\/|#)/i.test(value))return null;
   try{
     const pathname=decodeURIComponent(value.split(/[?#]/)[0]);
     const path=pathname.startsWith('/')?posix.normalize(pathname.slice(1)):posix.join(posix.dirname(from),pathname);
-    return requireEditable(path);
+    return editable?requireEditable(path):filePath(path);
   }catch{return null;}
 }
-async function browserScript(source,path,read){
+async function browserScript(source,path,read,files){
+  const loaders={...scriptTypes,'.json':'json','.css':'css'};
   const output=await build({stdin:{contents:source,sourcefile:path,loader:scriptTypes[extname(path)]??'js'},
-    bundle:true,write:false,platform:'browser',format:'iife',target:'es2020',logLevel:'silent',
+    bundle:true,outfile:'preview.js',write:false,platform:'browser',format:'iife',target:'es2020',logLevel:'silent',
     plugins:[{name:'project-files-only',setup(context){
-      context.onResolve({filter:/.*/},args=>{
-        if(!args.path.startsWith('.')&&!args.path.startsWith('/'))return {errors:[{text:'Preview supports relative project imports. Package imports require an external build.'}]};
-        const name=workspaceAsset(args.path,args.importer==='\u003cstdin>'?path:args.importer||path);
-        if(!name||!scriptTypes[extname(name)]&&extname(name)!=='.json')return {errors:[{text:'Preview cannot resolve '+args.path}]};
-        return {path:name,namespace:'studio-source'};
+      context.onResolve({filter:/.*/},async args=>{
+        if(!args.path.startsWith('.')&&!args.path.startsWith('/'))return {errors:[{text:'Package import '+JSON.stringify(args.path)+' requires an isolated project build.'}]};
+        const name=workspaceAsset(args.path,args.importer==='\u003cstdin>'?path:args.importer||path,false);
+        const candidates=name?(loaders[extname(name)]?[name]:
+          Object.keys(scriptTypes).flatMap(extension=>[name+extension,posix.join(name,'index'+extension)])):[];
+        for(const candidate of candidates){
+          if(files&&!files.has(candidate))continue;
+          try{requireEditable(candidate);}catch{continue;}
+          try{await read(candidate);return {path:candidate,namespace:'studio-source'};}
+          catch(error){if(error.message!=='File not found.'&&error.message!=='Project file is missing: '+candidate)throw error;}
+        }
+        return {errors:[{text:'Preview cannot resolve '+args.path+' from '+(args.importer||path)}]};
       });
       context.onLoad({filter:/.*/,namespace:'studio-source'},async args=>({contents:await read(args.path),
-        loader:scriptTypes[extname(args.path)]??'json'}));
+        loader:loaders[extname(args.path)]}));
     }}]});
-  return output.outputFiles[0].text;
+  return {code:output.outputFiles.find(file=>file.path.endsWith('.js')).text,
+    css:output.outputFiles.find(file=>file.path.endsWith('.css'))?.text};
+
 }
 
 const previewBootstrap=visual=>`(() => {
@@ -98,7 +108,7 @@ function rawElement(tag,contents){
   return item;
 }
 
-export async function renderWorkingPreview(entry,read,{fullStack=false,visual=false}={}){
+export async function renderWorkingPreview(entry,read,{fullStack=false,visual=false,files}={}){
   const document=parse(await read(entry));
   const html=document.childNodes.find(node=>node.tagName==='html');
   const head=html.childNodes.find(node=>node.tagName==='head');
@@ -146,10 +156,11 @@ export async function renderWorkingPreview(entry,read,{fullStack=false,visual=fa
             if(!name)throw Error('Preview scripts must be local project files.');
             const source=attributes.src?await readAsset(name):node.childNodes.map(child=>child.value??'').join('');
             const isModule=attributes.type==='module'||['.ts','.tsx','.jsx'].includes(extname(name));
-            const code=isModule?await browserScript(source,name,readAsset):(await transform(source,{loader:'js',sourcefile:name,logLevel:'silent'})).code;
+            const {code,css}=isModule?await browserScript(source,name,readAsset,files):await transform(source,{loader:'js',sourcefile:name,logLevel:'silent'});
+            if(css)safe.push(rawElement('style',css));
             if(attributes.defer!==undefined||attributes.type==='module')scripts.push(rawElement('script',code));
             else safe.push(rawElement('script',code));
-          }catch(error){diagnostics.push(error.errors?.map(item=>item.text).join('; ')??error.message);}
+          }catch(error){diagnostics.push(error.errors?[...new Set(error.errors.map(item=>item.text))].join('; '):error.message);}
         }else if(['application/json','application/ld+json'].includes(attributes.type))safe.push(node);
         continue;
       }
