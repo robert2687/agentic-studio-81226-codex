@@ -1,3 +1,6 @@
+import { mountAppShell } from '/src/app/AppShell.js';
+import { storage } from '/src/app/AppProviders.js';
+import { navRoute, projectId as runIdPattern, resolveRoute, routeNames as names } from '/src/app/AppRouter.js';
 import { mountApplicationEditor } from './application-editor.js';
 import { enhanceEditor, initAppearance } from './appearance.js';
 import { mountSettings } from './settings.js';
@@ -5,6 +8,10 @@ import { mountWorkspace } from './workspace.js';
 import { mountSourceControl, openCloneDialog } from './github.js';
 
 const paths={
+  menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+  search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
+  help:'<circle cx="12" cy="12" r="9"/><path d="M9 10a3 3 0 1 1 4 2.8c-.7.4-1 1-1 1.7m0 2.5h.01"/>',
+  arrow:'<path d="M5 12h14m-5-5 5 5-5 5"/>',
   layers:'<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
   home:'<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Zm6 11v-7h6v7"/>',
   projects:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z M8 12v4m4-4v6m4-6v3"/>',
@@ -20,6 +27,17 @@ const paths={
   cpu:'<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/>',
   play:'<path d="m8 5 11 7-11 7Z"/>',
   flow:'<rect x="8" y="2" width="8" height="6" rx="1"/><rect x="2" y="16" width="7" height="6" rx="1"/><rect x="15" y="16" width="7" height="6" rx="1"/><path d="M12 8v4m-6 4v-4h12v4"/>',
+  workflow:'<rect x="3" y="3" width="7" height="6" rx="1.25"/><rect x="14" y="15" width="7" height="6" rx="1.25"/><path d="M10 6h5a2.5 2.5 0 0 1 0 5H8a2.5 2.5 0 0 0 0 5h4m-2-2 2 2-2 2"/>',
+  templates:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18m-12 0v12"/>',
+  'prompt-library':'<path d="M5 19V5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1 0-4h12M9 7h6m-6 4h6"/>',
+  'technical-studio':'<path d="M3 20V4l16 16H3Zm4-4v-5l5 5H7Zm0-7 2-2m2 6 2-2m2 6 2-2"/>',
+  'project-memory':'<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  'active-session':'<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/>',
+  extensions:'<path d="M3 8h5V5.5a2.5 2.5 0 0 1 5 0V8h5v5h2.5a2.5 2.5 0 0 1 0 5H18v3H3v-5h2.5a2.5 2.5 0 0 0 0-5H3V8Z"/>',
+  'command-center':'<path d="M4 17a9 9 0 1 1 16 0M3 20h18m-9-5 4-5M6 13h1m5-7v1m6 6h1"/><circle cx="12" cy="15" r="1"/>',
+  testing:'<path d="M9 3h6m-5 0v6l-6 9a2 2 0 0 0 2 3h12a2 2 0 0 0 2-3l-6-9V3M8 14h8m-6 3 1 1 3-2"/>',
+  deployment:'<path d="M6 19a4 4 0 0 1-.4-8 6 6 0 0 1 11.6-1.7A4.9 4.9 0 0 1 18 19h-1m-5 2v-8m-3 3 3-3 3 3"/>',
+  environments:'<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01m5-9h5m-5 9h5"/>',
   draft:'<path d="M3 20h18M5 15l11-11 3 3L8 18H5Zm8-8 3 3"/>',
   shield:'<path d="m12 2 8 4v6c0 5-3 8-8 10-5-2-8-5-8-10V6Zm-4 10 3 3 5-6"/>',
   activity:'<path d="M2 12h5l3-7 4 14 3-7h5"/>',
@@ -31,12 +49,6 @@ const paths={
   link:'<path d="M10 13a4 4 0 0 0 6 1l4-4a4 4 0 0 0-6-6l-2 2m2 5a4 4 0 0 0-6-1l-4 4a4 4 0 0 0 6 6l2-2"/>',
   check:'<path d="m5 12 4 4 10-10"/>'
 };
-const storage = {
-  read(key) { try { return localStorage.getItem(key); } catch { return null; } },
-  write(key,value) {
-    try { localStorage.setItem(key,value); return true; } catch { return false; }
-  }
-};
 const $=id=>document.getElementById(id);
 function icon(name){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[name]+'</svg>';}
 function node(tag,text,className){
@@ -45,7 +57,20 @@ function node(tag,text,className){
   if(className) element.className=className;
   return element;
 }
-document.querySelectorAll('[data-icon]').forEach(element=>{element.innerHTML=icon(element.dataset.icon);});
+function paintIcons(root=document){
+  root.querySelectorAll('[data-icon]').forEach(element=>{
+    if(paths[element.dataset.icon]&&!element.firstElementChild)element.innerHTML=icon(element.dataset.icon);
+  });
+}
+paintIcons();
+const shell=mountAppShell({run:route=>{
+  if(route==='clone')openRepositoryClone();
+  else if(route==='source')openSourceControl(activeProject);
+  else navigate(route);
+}});
+document.getElementById('status-git').onclick=()=>openSourceControl(activeProject);
+document.querySelector('.studio-skip').onclick=event=>{event.preventDefault();$('studio-main').focus();};
+let activeProject;
 const navButtons=[...document.querySelectorAll('.nav')];
 for(const button of navButtons) button.setAttribute('aria-label',button.textContent.trim());
 initAppearance(storage);
@@ -64,14 +89,14 @@ function syncModelChoices(){
     const option=node('option',model.name);option.value=id;return option;
   }));
   field.value=Object.hasOwn(config.routing,selected)?selected:'local';
+  shell.status.model(field.selectedOptions[0]?.textContent);
 }
 $('model-route').onchange=()=>{
   route=$('model-route').value;
   storage.write('agentic-route',route);
+  shell.status.model($('model-route').selectedOptions[0]?.textContent);
 };
-const names={command:'Command Center',workflows:'Workflows',studio:'Home',history:'Projects',application:'Edit Application',orchestration:'Agent Orchestration',quality:'Testing & Debugging',technical:'Technical Studio',session:'Active Session',library:'Prompt library',settings:'Settings'};
 const modes={professional:'Professional',fast:'Fast',premium:'Premium',plan:'Planning only'};
-const runIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const statusText={running:'In progress',completed:'Released',planned:'Plan ready',failed:'Failed',cancelled:'Cancelled',interrupted:'Interrupted'};
 const get=(path,options)=>fetch('/api/'+path,options).then(async response=>{
   const text=await response.text();
@@ -123,7 +148,9 @@ function stageRows(){
     return row;
   }));
 }
+let reportedBuildStatus;
 function screen(){
+  if(run?.status!==reportedBuildStatus){reportedBuildStatus=run?.status;shell.status.jobs();}
   if(!config) return;
   stageRows();
   const running=run?.status==='running';
@@ -247,19 +274,22 @@ $('history-status').onchange=renderHistory;
 let currentView;
 let orchestrationPanel;
 let qualityPanel;
-let technicalPanel,workflowPanel;
+let technicalPanel,workflowPanel,dashboardPanel;
 async function view(name,id,initial){
   const navigation={};
   currentView=navigation;
   workspace.setView(name);
+  shell.route();
+  activeProject=name==='application'&&id?.[0]==='project'?id[1]:['command','quality','technical'].includes(name)?id:undefined;
+  shell.status.context(activeProject);
+  if(name!=='home')dashboardPanel?.close();
   if(name!=='orchestration')orchestrationPanel?.close();
   if(name!=='quality')qualityPanel?.close();
   if(name!=='workflows')workflowPanel?.close();
   if(name!=='technical')technicalPanel?.close();
   const panelId=name==='session'?'studio':name;
   for(const panel of document.querySelectorAll('.view')) panel.hidden=panel.id!==panelId;
-  const activeNav = name==='settings' && typeof id==='string' && id.startsWith('github')
-    ? 'settings/github' : name==='library' && id?.tab==='Knowledge' ? 'library/knowledge' : name;
+  const activeNav=navRoute(name,id);
   navButtons.forEach(button=>{
     button.classList.toggle('selected',button.dataset.view===activeNav);
     if(button.dataset.view===activeNav) button.setAttribute('aria-current','page');
@@ -286,6 +316,14 @@ async function view(name,id,initial){
   }else{
     window.scrollTo(0,0);
   }
+  if(name==='home'){
+    try{
+      const {mountDashboard}=await import('/src/components/dashboard/Dashboard.js');
+      if(currentView!==navigation)return;
+      dashboardPanel??=mountDashboard($('dashboard-root'),{run:route=>route==='clone'?openRepositoryClone():navigate(route),icons:paintIcons});
+      dashboardPanel.open();
+    }catch(error){if(currentView===navigation)$('dashboard-root').textContent=error.message;}
+  }
   if(name==='history'){
     if(!workspace.isOpen('explorer'))workspace.activate('explorer',{focus:false});
     const list=$('history-list');
@@ -300,16 +338,16 @@ async function view(name,id,initial){
     }catch(error){if(currentView===navigation) list.textContent=error.message;}
   }
   if(name==='application'){
-    const [type,project]=id??[];
+    const [type,project,file]=id??[];
     if(!project)return navigate('history');
-    applicationEditor.open(type,project);
+    applicationEditor.open(type,project,file);
   }
   if(name==='orchestration'){
     try{
       const {mountOrchestration}=await import('./orchestration.js');
       if(currentView!==navigation)return;
       orchestrationPanel??=mountOrchestration($('orchestration-body'),{openSettings:()=>navigate('settings')});
-      orchestrationPanel.open();
+      orchestrationPanel.open(id);
     }catch{
       if(currentView===navigation)$('orchestration-body').textContent='Orchestration could not load. Restart the local Studio server after installing the update.';
     }
@@ -345,7 +383,7 @@ async function view(name,id,initial){
       const {mountWorkflows}=await import('./workflows.js');
       if(currentView!==navigation)return;
       workflowPanel??=mountWorkflows($('flow-body'));
-      await workflowPanel.open();
+      await workflowPanel.open(id);
     }catch(error){$('flow-body').textContent=error.message;workflowPanel=undefined;}
   }
   if(name==='library' && config){
@@ -366,8 +404,8 @@ async function view(name,id,initial){
     const [,action,project]=github?id.split('/'):[];
     const notice=['pulls','import'].includes(action)?undefined:action;
     const modelRegistry=id==='models';
-    const section=['usage','automation','security'].includes(id)?id:undefined;
-    const githubView=action==='pulls'?{tab:'pulls',project}:action==='import'?{tab:'repositories',editImport:true}:undefined;
+    const section=typeof id==='string'?id==='general'?'overview':id:undefined;
+    const githubView=action==='pulls'?{tab:'pulls',project}:action==='import'?{tab:'repositories',editImport:true}:action==='repositories'?{tab:'repositories'}:undefined;
     if (!settingsPanel) settingsPanel=mountSettings($('settings-body'),async()=>{
       config=await get('config');
       if(!savedDraft&&config.general){$('mode').value=config.general.mode;$('build-type').value=config.general.buildType;}
@@ -381,31 +419,14 @@ async function view(name,id,initial){
 
 }
 function locationView(){
-  if(!config) return;
-  const fragment=location.hash.slice(1);
-  const center=/^command\/([a-f0-9-]{36})$/.exec(fragment);
-  if(center)return view('command',center[1]);
-  const lab=/^library\/(lab|knowledge)(?:\/([a-f0-9-]{36}))?$/.exec(fragment);
-  if(lab)return view('library',{tab:lab[1]==='lab'?'Test lab':'Knowledge',scope:lab[2]??''});
-  if(['settings/automation','settings/usage','settings/security'].includes(fragment))return view('settings',fragment.slice(9));
-  if(fragment==='settings/models')return view('settings','models');
-  if(fragment==='settings/github'||fragment.startsWith('settings/github/')) return view('settings',fragment.slice(9));
-  const technical=/^technical\/([a-f0-9-]{36})$/.exec(fragment);
-  if(technical&&runIdPattern.test(technical[1]))return view('technical',technical[1]);
-  const quality=/^quality\/([a-f0-9-]{36})$/.exec(fragment);
-  if(quality&&runIdPattern.test(quality[1]))return view('quality',quality[1]);
-  const application=/^edit\/(run|project)\/([a-f0-9-]{36})$/.exec(fragment);
-  if(application&&runIdPattern.test(application[2]))return view('application',application.slice(1));
-  if(fragment.startsWith('run/')){
-    const id=fragment.slice(4);
-    if(runIdPattern.test(id)) return view('session',id);
-    return view('studio').then(()=>showRunFeedback('This run link is invalid.'));
-  }
-  return view(Object.hasOwn(names,fragment)?fragment:'studio');
+  if(!config)return;
+  const [name,id,options]=resolveRoute(location.hash.slice(1));
+  if(options?.invalidRun)return view(name,id).then(()=>showRunFeedback('This run link is invalid.'));
+  return view(name,id);
 }
 function navigate(name){
-  const fragment=name==='studio'?'':'#'+name;
-  if(location.hash===fragment) return locationView();
+  const fragment=name==='home'?'':'#'+name;
+  if(location.hash===fragment)return locationView();
   location.hash=fragment;
 }
 const bufferedDiagnostics=[];
@@ -726,11 +747,15 @@ try{
   if(!savedDraft){$('build-type').value=config.general?.buildType??'full-stack';$('mode').value=config.general?.mode??'professional';}
   syncModelChoices();
   $('connection').textContent='Local runtime online';
+  shell.status.runtime(true);
+  shell.status.jobs();
   $('start').disabled=false;
   screen();
   await locationView();
   if(workspace.isOpen('source-control')) openSourceControl(undefined,false);
 }catch(error){
   $('connection').textContent='Runtime unreachable';
+  shell.status.runtime(false);
+  if(!$('home').hidden)$('dashboard-root').textContent=error.message;
   showError(error.message);
 }

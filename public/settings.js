@@ -25,7 +25,7 @@ const settingsIndex={
   agents:['Agent name','Enabled','System instructions','Maximum requests','Failure policy','Context permissions'],
   routing:['Primary model','Fallback model','Temperature','Maximum output tokens','Timeout (ms)','Retry attempts','Other agent overrides (JSON)'],
   integrations:['Accounts','Repositories','Source Control','Branches','Pull Requests','GitHub Actions','Synchronization','Security'],
-  workspace:['Enable resizable panels','Enable floating windows','Enable snap-to-edge','Remember workspace layout','Workspace scale','Panel density','Default layout','Reset Workspace Layout'],
+  workspace:['Enable resizable panels','Enable floating windows','Enable snap-to-edge','Remember workspace layout','Workspace scale','Panel density','Default layout','Reset Workspace Layout','Save Custom Layout','Restore Custom Layout'],
   appearance:['Theme','Accent color','Custom color','Editor font','Font size','Line spacing','Word wrap','Line numbers','Minimap','Syntax highlighting','Preview viewport','Viewport width','Viewport height'],
   runtime:['Add local runtime','Default runtime model','Available models','Test Connection'],
   usage:['Time range','Daily budget (USD)','Monthly budget (USD)','Warning threshold (%)','Enforce spending limits'],
@@ -520,6 +520,23 @@ export function mountSettings(root,onChanged,workspace,integration={}){
       const next={...Object.fromEntries(checks.map(([key,,checkbox])=>[key,checkbox.checked])),scale:Number(scale.value),density:density.value,preset:preset.value};
       notify(workspace.change(next)?'Workspace preferences saved.':'Workspace changed. Browser storage is unavailable.');
     };
+    const layoutName=input('');
+    layoutName.maxLength=40;
+    const savedLayouts=options([['','Select a saved layout'],...workspace.layouts().map(name=>[name,name])],'');
+    const restoreLayout=button('Restore Custom Layout',()=>{
+      try{const saved=workspace.loadLayout(savedLayouts.value);render();notify(saved?'Saved layout restored.':'Layout restored for this session.');}
+      catch(error){notify(error.message,true);}
+    });
+    restoreLayout.disabled=true;
+    savedLayouts.onchange=()=>{restoreLayout.disabled=!savedLayouts.value;};
+    const saveLayout=button('Save Custom Layout',()=>{
+      try{
+        const name=layoutName.value.trim();
+        if(workspace.layouts().includes(name)&&!window.confirm('Replace the saved layout “'+name+'”?'))return;
+        const saved=workspace.saveLayout(name);
+        render();notify(saved?'Custom layout saved.':'Custom layout saved for this session.');
+      }catch(error){notify(error.message,true);}
+    });
     for(const [,,control] of checks) control.onchange=save;
     scale.onchange=density.onchange=preset.onchange=save;
     return [
@@ -529,7 +546,9 @@ export function mountSettings(root,onChanged,workspace,integration={}){
         fieldGrid(label('Workspace scale',scale),label('Panel density',density),label('Default layout',preset)),
         row(button('Reset Workspace Layout',()=>{
           const saved=workspace.reset();render();notify(saved?'Default workspace restored.':'Default workspace restored for this session.');
-        })))
+        }))),
+      card('Custom layouts','Save and restore named panel layouts in this browser.',
+        fieldGrid(label('Layout name',layoutName),label('Saved layouts',savedLayouts)),row(saveLayout,restoreLayout))
     ];
   }
   function check(checked){const control=input('','checkbox');control.checked=checked;return control;}

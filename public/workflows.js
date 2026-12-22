@@ -689,5 +689,5 @@ export function mountWorkflows(root) {
       );
     }
   }
-  return { open: () => show(), close };
+  return { open: (section) => show(tabs.find(name=>name.toLowerCase()===section)??tab), close };
 }

@@ -1,0 +1,22 @@
+:root:not([data-studio-theme=light]) {
+  --bg: var(--studio-dark);
+  --sidebar: var(--studio-secondary);
+  --panel: var(--studio-surface);
+  --border: var(--studio-border);
+  --text: var(--studio-white);
+  --muted: var(--studio-gray);
+  --studio-raised: var(--studio-elevated);
+  --green: #6de8a0;
+  --blue: #70d3fb;
+  --studio-good-text: var(--green);
+  --studio-warning-text: #ffd58a;
+  --studio-error-text: #ffadb9;
+  --studio-link: color-mix(in srgb,var(--accent) 56%,var(--text));
+}
+[data-studio-theme=light] {
+  --studio-raised: #efebf8;
+  --studio-good-text: #116440;
+  --studio-warning-text: #804b0d;
+  --studio-error-text: #a9223b;
+  --studio-link: color-mix(in srgb,var(--accent) 45%,var(--text));
+}

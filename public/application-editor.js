@@ -90,13 +90,14 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       return load();
     }
   }
-  async function open(type,id){
+  async function open(type,id,file){
     const generation=++sequence;
     const same=project&&(type==='project'&&project.project.id===id||type==='run'&&project.project.run===id);
     if(same){
       try{
         const clean=[...documents].filter(([,doc])=>doc.saved===doc.draft).map(([name])=>name);
         await refresh(clean);
+        if(file&&project.files.includes(file))await selectFile(file,{selectMode:true});
       }catch(error){status(error.message,true);}
       return;
     }
@@ -117,7 +118,8 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       mode=Object.hasOwn(modes,previous.mode)?previous.mode:'code';
       viewport=['desktop','tablet','mobile'].includes(previous.viewport)?previous.viewport:'desktop';
       entry=info.files.includes(previous.entry)?previous.entry:info.entry;
-      active=info.files.includes(previous.active)?previous.active:entry||info.files[0]||'';
+      active=info.files.includes(file)?file:info.files.includes(previous.active)?previous.active:entry||info.files[0]||'';
+      if(file&&active===file)mode='code';
       openTabs=Array.isArray(previous.openTabs)?previous.openTabs.filter(name=>info.files.includes(name)).slice(0,20):[];
       selection=typeof previous.selection==='string'?previous.selection:'';
       issues=[];runtime=[];filter='';aiPaths=new Set();proposal=null;aiInstruction='';versionChoice='';snapshotChoice='';

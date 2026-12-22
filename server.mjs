@@ -1,3 +1,4 @@
+import { studioDashboard } from './src/services/api/dashboard.mjs';
 import { createCommand } from './platform/command.mjs';
 import { createWorkflows } from './workflows/store.mjs';
 import { targets } from './workflows/deploy.mjs';
@@ -135,6 +136,26 @@ const commandFile=fileURLToPath(new URL('command.sqlite',dir));
 const command=createCommand(commandFile,{settings,sourceControl,quality,orchestration,workflows,library,findRelease:id=>saved.get(id),runAutomation});
 await chmod(commandFile,0o600);
 
+const studioModules=new Set([
+  'app/AppShell.js','app/AppRouter.js','app/AppProviders.js',
+  'services/api/request.js','services/auth/localSession.js','services/persistence/browserStorage.js',
+  'components/ui/elements.js','components/dashboard/Dashboard.js','components/settings/destinations.js',
+  'components/navigation/CommandPalette.js','components/navigation/commands.js','components/workspace/StatusBar.js',
+  'features/projects/projects.js','features/github/repositories.js','features/agents/agents.js',
+  'features/models/usage.js','features/runtime/runtime.js','features/diagnostics/health.js',
+  'styles/tokens/index.css','styles/themes/studio.css','styles/globals/studio.css'
+]);
+const dashboard=studioDashboard({sourceControl,settings,orchestration,workflows,command,runs:()=>[...saved.values()]
+  .sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
+  .map(({id,title,status,buildType,createdAt,finishedAt})=>({id,title,status,buildType,createdAt,finished:finishedAt}))});
+let dashboardRequests=0;
+async function boundedDashboard(operation){
+  if(dashboardRequests>=4)throw new HttpProblem(429,'studio_busy','Wait for the current workspace request to finish.');
+  dashboardRequests++;
+  try{return await operation();}finally{dashboardRequests--;}
+}
+const appPolicy={'Content-Security-Policy':"default-src 'self'; style-src 'self'; img-src 'self' data: https://avatars.githubusercontent.com; frame-src 'self' about:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"};
+
 const server=http.createServer(async(req,res)=>{
   command.observe(req,res);
   const requestId=beginRequest(res);
@@ -155,6 +176,21 @@ const server=http.createServer(async(req,res)=>{
         recordQuality({source:'api',...context,message:req.method+' /api/'+namespace+' returned HTTP '+res.statusCode+'.'});
       }
     });
+    if(req.method==='GET'&&path==='/api/studio/runtime')return send(res,200,{status:'ok',builds:active.size});
+    if(path.startsWith('/api/studio/')){
+      requireSession(req,settingsApi.authorized,'Open Settings to unlock the Studio workspace.');
+      if(req.method==='GET'&&path==='/api/studio/dashboard'){
+        const requested=Number(url.searchParams.get('days'));
+        return send(res,200,await boundedDashboard(()=>dashboard.overview([1,7,30,90].includes(requested)?requested:7)));
+      }
+      if(req.method==='GET'&&path==='/api/studio/search'){
+        const query=url.searchParams.get('q')?.trim()??'';
+        return send(res,200,query.length>=2&&query.length<=100?await boundedDashboard(()=>dashboard.search(query)):{results:[]});
+      }
+      const project=/^\/api\/studio\/project\/([a-f0-9-]{36})$/.exec(path);
+      if(project&&req.method==='GET')return send(res,200,await boundedDashboard(()=>dashboard.detail(project[1])));
+      if(project&&req.method==='POST')return send(res,200,await sourceControl.manageProject(project[1],await readJsonObject(req,{limit:4000})));
+    }
     if(path==='/api/command'&&req.method==='POST'){
       requireSession(req,settingsApi.authorized,'Sign in through Settings to open Command Center.');
       const body=await readJsonObject(req,{limit:4096});
@@ -181,7 +217,10 @@ const server=http.createServer(async(req,res)=>{
     if(path==='/api/settings'||path.startsWith('/api/settings/')) return await settingsApi.handle(req,res,url);
     if(req.method==='GET' && path==='/settings') return send(res,302,'','text/plain',{Location:'/#settings'});
     const asset=assets[path];
-    if(req.method==='GET' && asset) return send(res,200,await readFile(new URL('public/'+asset[0],import.meta.url)),asset[1],{'Content-Security-Policy':"default-src 'self'; style-src 'self'; img-src 'self' data: https://avatars.githubusercontent.com; frame-src 'self' about:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"});
+    if(req.method==='GET'&&path.startsWith('/src/')&&studioModules.has(path.slice(5))){
+      return send(res,200,await readFile(new URL('.'+path,import.meta.url)),path.endsWith('.css')?'text/css':'text/javascript',appPolicy);
+    }
+    if(req.method==='GET' && asset) return send(res,200,await readFile(new URL('public/'+asset[0],import.meta.url)),asset[1],appPolicy);
     if(req.method==='GET' && path==='/api/health') return send(res,200,{status:'ok',runtime:'Agentic Studio',port:server.address()?.port??port});
     if(req.method==='GET' && path==='/api/config') return send(res,200,{routing:routing(settings),defaultRoute:settings.profile().defaultModel,general:settings.general(),stages,prompts:promptNames});
     if(req.method==='GET' && path==='/api/runs') return send(res,200,[...saved.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(run=>publicRun(run)));

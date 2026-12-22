@@ -1,10 +1,10 @@
 // The allowlist contains route literals only. IDs, search parameters, error
 // text, request content and credentials never enter the event.
 const segments=new Set(
-  'api command workflows library settings github clones editor quality technical sqlite import request advise database environment authentication tables inspect query diagnostics runtime release stop orchestration runs tasks clone cancel approval session general automation run backup diagnostics agents usage runtime routing profile models providers test duplicate credential oauth start accounts refresh repositories repository projects pulls workflow-runs publish reviews remote actions diff files file merge-plan suggest build visual compare-file compare-snapshot compare-version format validate undo redo snapshot restore-snapshot propose apply-proposal save-as preview'.split(' ')
+  'api studio project command workflows library settings github clones editor quality technical sqlite import request advise database environment authentication tables inspect query diagnostics runtime release stop orchestration runs tasks clone cancel approval session general automation run backup diagnostics agents usage runtime routing profile models providers test duplicate credential oauth start accounts refresh repositories repository projects pulls workflow-runs publish reviews remote actions diff files file merge-plan suggest build visual compare-file compare-snapshot compare-version format validate undo redo snapshot restore-snapshot propose apply-proposal save-as preview'.split(' ')
 );
 const mutation=new Set(['POST','PUT','PATCH','DELETE']);
-const scopes=new Set(['command','workflows','library','settings','github','editor','orchestration','quality','technical']);
+const scopes=new Set(['studio','command','workflows','library','settings','github','editor','orchestration','quality','technical']);
 
 export function mutationEvent({requestId,method,pathname,status,at=new Date().toISOString()}){
   const parts=pathname.split('/').filter(Boolean);

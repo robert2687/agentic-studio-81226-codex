@@ -91,29 +91,36 @@ export function mountWorkspace({storage,onOpenSettings,onOpenProjects}){
     }
   }
   initial(prefs.preset);
-  if(prefs.remember && saved?.geometry){
-    sidebarWidth=clamp(number(saved.sidebarWidth,sidebarWidth),160,400);
-    assistantShare=clamp(number(saved.assistantShare,assistantShare),25,55);
+  function applyGeometry(snapshot){
+    sidebarWidth=clamp(number(snapshot.sidebarWidth,sidebarWidth),160,400);
+    assistantShare=clamp(number(snapshot.assistantShare,assistantShare),25,55);
     for(const [name,state] of Object.entries(geometry)){
-      const sample=saved.geometry[name];
-      if(!sample) continue;
-      for(const key of ['width','height','x','y']) state[key]=number(sample[key],state[key]);
-      for(const key of ['dockWidth','dockHeight']) state[key]=sample[key]===null?null:number(sample[key],state[key]);
-      for(const key of ['mode','previous','returnMode']) if(modes.includes(sample[key])) state[key]=sample[key];
+      const sample=snapshot.geometry?.[name];
+      if(!sample)continue;
+      for(const key of ['width','height','x','y'])state[key]=number(sample[key],state[key]);
+      for(const key of ['dockWidth','dockHeight'])state[key]=sample[key]===null?null:number(sample[key],state[key]);
+      for(const key of ['mode','previous','returnMode'])if(modes.includes(sample[key]))state[key]=sample[key];
       state.collapsed=Boolean(sample.collapsed);
     }
-  }else if(!saved && storage.read('nav-collapsed')==='1') geometry.navigation.collapsed=true;
+  }
+  if(prefs.remember&&saved?.geometry)applyGeometry(saved);
+  else if(!saved&&storage.read('nav-collapsed')==='1')geometry.navigation.collapsed=true;
+  const namedLayouts=new Map((Array.isArray(saved?.namedLayouts)?saved.namedLayouts:[]).slice(0,12)
+    .filter(item=>typeof item?.name==='string'&&item.name.length>0&&item.name.length<=40&&item.geometry)
+    .map(item=>[item.name,item]));
 
   function save() {
-    return storage.write(preferenceKey,JSON.stringify({prefs,...(prefs.remember?{geometry,sidebarWidth,assistantShare}:{})}));
+    return storage.write(preferenceKey,JSON.stringify({prefs,namedLayouts:[...namedLayouts.values()],
+      ...(prefs.remember?{geometry,sidebarWidth,assistantShare}:{})}));
   }
+
   function frame(name) {
     const inset=8;
     const nav=geometry.navigation;
-    const desktop=window.innerWidth>480;
+    const desktop=window.innerWidth>760;
     const left=name!=='navigation' && desktop && nav.mode==='docked'
       ? (nav.collapsed?56:clamp(sidebarWidth,160,window.innerWidth*.42))+inset : inset;
-    return {left,top:inset,right:window.innerWidth-inset,bottom:window.innerHeight-52};
+    return {left,top:inset,right:window.innerWidth-inset,bottom:window.innerHeight-84};
   }
   function fit(name,state) {
     const limits=frame(name), definition=definitions[name];
@@ -185,6 +192,7 @@ export function mountWorkspace({storage,onOpenSettings,onOpenProjects}){
     item.setAttribute('aria-label',label);
   }
   function paint() {
+    document.body.dataset.studioView=view;
     document.body.dataset.workspaceDensity=prefs.density;
     document.body.dataset.workspacePreset=prefs.preset;
     document.body.classList.toggle('workspace-resizable',prefs.resizable);
@@ -432,6 +440,24 @@ export function mountWorkspace({storage,onOpenSettings,onOpenProjects}){
         if(state.mode==='floating') state.mode='docked';
         if(state.previous==='floating') state.previous='docked';
         if(state.returnMode==='floating') state.returnMode='docked';
+      }
+      paint();return save();
+    },
+    layouts:()=>[...namedLayouts.keys()],
+    saveLayout(value){
+      const name=value.trim();
+      if(!name||name.length>40||/[\x00-\x1f\x7f]/.test(name))throw Error('Use a layout name between 1 and 40 characters.');
+      if(!namedLayouts.has(name)&&namedLayouts.size>=12)throw Error('Save up to 12 layouts.');
+      namedLayouts.set(name,{name,geometry:structuredClone(geometry),sidebarWidth,assistantShare,density:prefs.density,scale:prefs.scale});
+      return save();
+    },
+    loadLayout(name){
+      const snapshot=namedLayouts.get(name);
+      if(!snapshot)throw Error('Choose a saved layout.');
+      initial('custom');applyGeometry(snapshot);
+      Object.assign(prefs,cleanPreferences({preset:'custom',density:snapshot.density,scale:snapshot.scale}));
+      if(!prefs.floating)for(const state of Object.values(geometry)){
+        for(const key of ['mode','previous','returnMode'])if(state[key]==='floating')state[key]='docked';
       }
       paint();return save();
     },

@@ -13,6 +13,10 @@ npm start
 
 Open http://127.0.0.1:4173. Use **Use example** to start with a tracker brief. Run logs and releases are saved in `.studio-data/`. The [2.0 architecture inventory and foundation plan](docs/agentic-studio-2.0.md) covers module boundaries, migrations, and local verification.
 
+## Studio dashboard
+
+Open Home for the project catalog, recent activity, project checks, and recorded AI usage. Use **Cmd+K** or **Ctrl+K** to find projects, files, agents, and commands. The [3.0 workspace guide](docs/studio-3-shell.md) describes the source modules, APIs, and verification.
+
 ## Customize the workspace
 
 Use the bottom dock to open minimized panels or switch between Standard, Developer, AI Focus, Preview Focus, Compact, and Custom. Drag a panel edge to resize it. Float a panel from its title bar, then drag the title bar to move it. Arrow keys move a focused floating title bar or resize a focused handle. Maximize returns the panel to its previous position when restored.

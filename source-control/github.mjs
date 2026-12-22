@@ -179,7 +179,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
     return info;
   }
   function oauthReady(){const {client,secret,callback}=oauthEnv();return Boolean(client&&secret&&callback&&key);}
-  const status=()=>({accounts:accounts(),projects:projects(),encryptionReady:Boolean(key),oauthReady:oauthReady()});
+  const status=()=>({accounts:accounts(),projects:projects().filter(project=>!project.archivedAt&&!project.deletedAt),encryptionReady:Boolean(key),oauthReady:oauthReady()});
   function startOAuth(host,reconnect){
     if(!oauthReady()) throw Error('Set the GitHub App client ID, secret, callback URL, and Studio encryption key.');
     const {client,callback}=oauthEnv();
@@ -446,6 +446,26 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
       }finally{await rm(temporary,{recursive:true,force:true});}
     });
   }
+  async function manageProject(id,body){
+    const action=body.action;
+    if(!['rename','duplicate','archive','restore','trash'].includes(action))throw Error('Choose a project action.');
+    const name=typeof body.name==='string'?body.name.trim():'';
+    if(['rename','duplicate'].includes(action)&&(!name||name.length>100||/[\x00-\x1f\x7f]/.test(name)))throw Error('Use a project name between 1 and 100 characters.');
+    if(action==='duplicate'){
+      const original=get(id);
+      if(original.archivedAt||original.deletedAt)throw Error('Restore this project before duplicating it.');
+      return duplicate(id,name);
+    }
+    return exclusive(id,async()=>{
+      const project=get(id),studioModifiedAt=now();
+      if(action==='restore')return save({...project,studioModifiedAt,archivedAt:null,deletedAt:null});
+      if(project.deletedAt)throw Error('This project is in Recently Deleted.');
+      if(action==='rename')return save({...project,name,studioModifiedAt});
+      if(action==='archive')return save({...project,studioModifiedAt,archivedAt:studioModifiedAt});
+      if(body.confirm!==true)throw Error('Confirm moving this project to Recently Deleted.');
+      return save({...project,studioModifiedAt,deletedAt:studioModifiedAt});
+    });
+  }
   async function openRunProject(id,name){
     const row=projectForRun.get(id);
     if(row)return JSON.parse(row.data);
@@ -464,7 +484,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
       const results=await api(project.account,project.path+'/dependabot/alerts?state=open&per_page=100');
       return results.map(a=>({number:a.number,severity:a.security_advisory?.severity,package:a.dependency?.package?.name}));
     },
-    editor,openRunProject,clones,createStarter:(name,files)=>createProject({name},files),
+    editor,openRunProject,clones,projectCatalog:projects,manageProject,createStarter:(name,files)=>createProject({name},files),
     status,startOAuth,finishOAuth,connectToken,disconnect:id=>{if(!dropAccount.run(id).changes)throw Error('GitHub account not found.');},
     repoList,describe,createRepo,createProject,projectRemote,action,suggest,syncBuild,listPulls,pullDetails,listActions,createPull,reviewPull,publish,
     publishPreview:id=>publishPreview(path(get(id).id)),

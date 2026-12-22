@@ -1,0 +1,35 @@
+:root {
+  --studio-dark: #0d0b18;
+  --studio-secondary: #151326;
+  --studio-surface: #1c1a30;
+  --studio-elevated: #24213d;
+  --studio-primary: #8b5cf6;
+  --studio-primary-hover: #a78bfa;
+  --studio-indigo: #6366f1;
+  --studio-white: #f5f3ff;
+  --studio-gray: #a5a1bc;
+  --studio-border: #34304b;
+  --studio-success: #22c55e;
+  --studio-warning: #f59e0b;
+  --studio-error: #ef4444;
+  --studio-info: #38bdf8;
+  --studio-4: 4px;
+  --studio-8: 8px;
+  --studio-12: 12px;
+  --studio-16: 16px;
+  --studio-24: 24px;
+  --studio-32: 32px;
+  --studio-48: 48px;
+  --studio-radius-sm: 8px;
+  --studio-radius-md: 12px;
+  --studio-radius-lg: 16px;
+  --studio-radius-xl: 20px;
+  --studio-display: clamp(2.2rem,4vw,4.35rem);
+  --studio-page: clamp(1.7rem,3vw,2.7rem);
+  --studio-section: 1.06rem;
+  --studio-card: .9rem;
+  --studio-body: .91rem;
+  --studio-caption: .79rem;
+  --studio-code: .8rem;
+  --studio-status-height: 32px;
+}

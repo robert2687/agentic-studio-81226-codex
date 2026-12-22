@@ -100,7 +100,7 @@ async function request(path='',method='GET',body){
 }
 
 export function mountOrchestration(root,{openSettings}){
-  let state,run,selected='',tab='dashboard',active=false,timer,revision=0,draft;
+  let state,run,selected='',tab='dashboard',active=false,timer,revision=0,draft,focusAgent;
   const expanded=new Set();
   const bar=node('nav',undefined,'orch-tabs');
   bar.setAttribute('aria-label','Orchestration sections');
@@ -137,6 +137,11 @@ export function mountOrchestration(root,{openSettings}){
       state=fresh;selected=next;run=detail;
       if(status.textContent==='Loading orchestration…')announce();
       if(!silent||changed&&(tab==='dashboard'||tab==='runs'))render();
+      if(focusAgent&&tab==='agents'){
+        const card=Array.from(main.querySelectorAll('[data-agent]')).find(item=>item.dataset.agent===focusAgent);
+        focusAgent=null;
+        if(card){card.tabIndex=-1;card.focus();card.scrollIntoView({block:'nearest'});}
+      }
     }catch(error){
       if(current!==revision||!active)return;
       if(!silent){
@@ -237,14 +242,15 @@ export function mountOrchestration(root,{openSettings}){
     const grid=node('div',undefined,'orch-agent-grid');
     for(const agent of state.agents){
       const tools=agent.tools.map(key=>state.tools[key].name).join(', ');
-      grid.append(card(agent.name,row(badge(agent.status),node('span',agent.enabled?'Enabled':'Disabled','config-description')),
+      const entry=card(agent.name,row(badge(agent.status),node('span',agent.enabled?'Enabled':'Disabled','config-description')),
         ...(agent.description?[node('p',agent.description,'config-description')]:[]),
         details([['Agent ID',agent.id],['Model',modelLabel(agent.model)],['Fallback',modelLabel(agent.fallback)],
           ['Limits',agent.timeout+' s · '+agent.maxIterations+' attempts'],['Tools',tools||'None']]),
         row(button('Edit',()=>agentDialog(agent)),
           button('Clone',control=>perform(control,()=>request('/agents/'+agent.id+'/clone','POST',{}),'Agent cloned.')),
           button(agent.enabled?'Disable':'Enable',control=>perform(control,()=>request('/agents/'+agent.id,'PUT',{enabled:!agent.enabled}),'Agent updated.')),
-          button('Delete',()=>removeAgent(agent),'subtle danger-text'))));
+          button('Delete',()=>removeAgent(agent),'subtle danger-text')));
+      entry.dataset.agent=agent.id;grid.append(entry);
     }
     return [row(button('Create Agent',()=>agentDialog(),'primary'),link('Open Model Registry','#settings/models')),
       ...(grid.childElementCount?[grid]:[card('Create your first agent',node('p','Start from a role template or define a custom agent.','config-description'))])];
@@ -466,8 +472,10 @@ export function mountOrchestration(root,{openSettings}){
     navigation();
     main.replaceChildren(...({dashboard,agents,runs:executions,compose}[tab]()));
   }
-  function open(){
+  function open(target){
     active=true;
+    if(target?.section==='agents'){tab='agents';focusAgent=target.id;}
+    if(target?.section==='runs'){tab='runs';selected=target.id;}
     if(!state)announce('Loading orchestration…');
     refresh({authorize:true});
     clearInterval(timer);
