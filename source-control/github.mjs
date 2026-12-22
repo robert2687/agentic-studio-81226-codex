@@ -450,6 +450,12 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
   }
   const editor=createEditor({db,getProject:get,projectPath:path,exclusive,settings,duplicate,runInfo});
   return {
+    async dependabot(id){
+      const project=await githubProject(id);
+      if(!project.account)throw Error('Connect a GitHub account first.');
+      const results=await api(project.account,project.path+'/dependabot/alerts?state=open&per_page=100');
+      return results.map(a=>({number:a.number,severity:a.security_advisory?.severity,package:a.dependency?.package?.name}));
+    },
     editor,openRunProject,createStarter:(name,files)=>createProject({name},files),
     status,startOAuth,finishOAuth,connectToken,disconnect:id=>{if(!dropAccount.run(id).changes)throw Error('GitHub account not found.');},
     repoList,describe,createRepo,createProject,projectRemote,action,suggest,syncBuild,listPulls,pullDetails,listActions,createPull,reviewPull,publish,

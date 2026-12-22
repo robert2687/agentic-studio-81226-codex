@@ -32,9 +32,9 @@ const post = (path, b) =>
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(b),
   });
-export async function mountLibrary(root, builtins) {
-  let scope = '',
-    tab = 'Prompts',
+export async function mountLibrary(root, builtins, initial={}) {
+  let scope = initial.scope??'',
+    tab = initial.tab??'Prompts',
     data,
     agentId = '',
     promptId = '',
@@ -442,6 +442,7 @@ export async function mountLibrary(root, builtins) {
       read = variables(vars, [find(promptId)]),
       ctx = context(),
       expected = input(),
+      criterion=select([['contains','Contains'],['equals','Exact match'],['excludes','Excludes'],['json','Valid JSON']]),
       results = box('lib-results');
     const models = Object.entries(data.models)
       .filter(([id]) => id.startsWith('model:'))
@@ -467,7 +468,7 @@ export async function mountLibrary(root, builtins) {
         note(
           t.error
             ? 'Failed'
-            : t.contains == null
+            : t.criterion ? (t.passed==null?'No evaluation':(t.passed?'Pass':'Fail')+' · '+t.criterion+' '+t.expected) : t.contains == null
               ? 'No evaluation'
               : 'Exact phrase ' + (t.contains ? 'found' : 'absent') + ' · ' + t.expected,
         ),
@@ -481,7 +482,8 @@ export async function mountLibrary(root, builtins) {
         'Compare models',
         field('Prompt', prompt),
         vars,
-        field('Expected phrase · optional, case sensitive', expected),
+        field('Objective check',criterion),field('Expected text · case sensitive', expected),
+        note('All candidates receive identical input. {{model_name}} becomes “candidate model”.'),
         ...models.map((m) => field(m.name, m.x)),
         note(
           models.length
@@ -501,7 +503,7 @@ export async function mountLibrary(root, builtins) {
             id: prompt.value,
             version: find(prompt.value).version,
             values: read(),
-            expected: expected.value,
+            criterion:criterion.value,expected: expected.value,
             ...ctx.read(),
             confirm: true,
           };

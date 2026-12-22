@@ -1,3 +1,4 @@
+import { createCommand } from './platform/command.mjs';
 import { createWorkflows } from './workflows/store.mjs';
 import { targets } from './workflows/deploy.mjs';
 import { createLibrary } from './library.mjs';
@@ -32,7 +33,7 @@ const port=Number(process.env.PORT ?? 4173);
 const dir=process.env.STUDIO_DATA_DIR?pathToFileURL(resolve(process.env.STUDIO_DATA_DIR)+sep):new URL('.studio-data/',import.meta.url);
 const saved=new Map();
 const active=new Map();
-const assets={'/workflows.js':['workflows.js','text/javascript'],'/library.js':['library.js','text/javascript'],'/':['index.html','text/html'], '/styles.css':['styles.css','text/css'], '/app.js':['app.js','text/javascript'], '/settings.js':['settings.js','text/javascript'], '/workspace.js':['workspace.js','text/javascript'], '/github.js':['github.js','text/javascript'], '/git-diff.js':['git-diff.js','text/javascript'],'/appearance.js':['appearance.js','text/javascript'],'/application-editor.js':['application-editor.js','text/javascript'],'/orchestration.js':['orchestration.js','text/javascript'],'/quality.js':['quality.js','text/javascript'],'/technical.js':['technical.js','text/javascript']};
+const assets={'/command.js':['command.js','text/javascript'],'/workflows.js':['workflows.js','text/javascript'],'/library.js':['library.js','text/javascript'],'/':['index.html','text/html'], '/styles.css':['styles.css','text/css'], '/app.js':['app.js','text/javascript'], '/settings.js':['settings.js','text/javascript'], '/workspace.js':['workspace.js','text/javascript'], '/github.js':['github.js','text/javascript'], '/git-diff.js':['git-diff.js','text/javascript'],'/appearance.js':['appearance.js','text/javascript'],'/application-editor.js':['application-editor.js','text/javascript'],'/orchestration.js':['orchestration.js','text/javascript'],'/quality.js':['quality.js','text/javascript'],'/technical.js':['technical.js','text/javascript']};
 await mkdir(dir,{recursive:true,mode:0o700});
 const settingsFile=fileURLToPath(new URL('settings.sqlite',dir));
 const settings=createSettings(settingsFile);
@@ -130,7 +131,12 @@ const workflows=createWorkflows(workflowFile,{settings,sourceControl,orchestrati
   findRelease:id=>saved.get(id),checkRelease:runAutomation,adapters:await targets()});
 await chmod(workflowFile,0o600);
 
+const commandFile=fileURLToPath(new URL('command.sqlite',dir));
+const command=createCommand(commandFile,{settings,sourceControl,quality,orchestration,workflows,library,findRelease:id=>saved.get(id),runAutomation});
+await chmod(commandFile,0o600);
+
 const server=http.createServer(async(req,res)=>{
+  command.observe(req,res);
   const requestId=beginRequest(res);
   const rejected=localRequestProblem(req);
   if(rejected)return sendProblem(res,rejected);
@@ -148,6 +154,11 @@ const server=http.createServer(async(req,res)=>{
         recordQuality({source:'api',...context,message:req.method+' /api/'+namespace+' returned HTTP '+res.statusCode+'.'});
       }
     });
+    if(path==='/api/command'&&req.method==='POST'){
+      requireSession(req,settingsApi.authorized,'Sign in through Settings to open Command Center.');
+      const body=await readJsonObject(req,{limit:4096});
+      return send(res,200,await command.action(body));
+    }
     if(path==='/api/workflows'&&req.method==='POST'){
       requireSession(req,settingsApi.authorized,'Open Settings for a local session.');
       const body=await readJsonObject(req,{limit:180000});

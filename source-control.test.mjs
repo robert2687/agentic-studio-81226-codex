@@ -132,6 +132,9 @@ test('GitHub App OAuth, pull requests, and Actions use server-held credentials',
       case '/project/pulls/8/reviews':
         if(options.method==='POST')assert.equal(JSON.parse(options.body).event,'APPROVE');
         return Response.json(options.method==='POST'?{state:'APPROVED'}:[]);
+      case '/project/dependabot/alerts':
+        assert.equal(new URL(url).searchParams.get('state'),'open');
+        return Response.json([{number:42,security_advisory:{severity:'high',description:'private details'},dependency:{package:{name:'example'}}}]);
       case '/project/actions/runs':return Response.json({workflow_runs:[{name:'Tests',status:'completed',conclusion:'success',head_branch:'main'}]});
       default:throw Error('Unexpected mocked GitHub route: '+route);
     }
@@ -159,6 +162,7 @@ test('GitHub App OAuth, pull requests, and Actions use server-held credentials',
     await assert.rejects(service.reviewPull(project.id,8,{event:'APPROVE'}),/confirm/);
     assert.equal((await service.reviewPull(project.id,8,{event:'APPROVE',confirm:true})).state,'APPROVED');
     assert.equal((await service.listActions(project.id))[0].conclusion,'success');
+    assert.deepEqual(await service.dependabot(project.id),[{number:42,severity:'high',package:'example'}]);
     await assert.rejects(service.publish(project.id,{confirm:false}),/explicitly confirm/);
   }finally{
     globalThis.fetch=original;

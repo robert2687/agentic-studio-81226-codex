@@ -44,7 +44,7 @@ export function taskTools({library,settings,sourceControl,runAutomation,build}){
       };
       const routed=selection==='agent'&&task.input?.assignment;
       const response=await settings.invoke(selection,agent.routeRole,{
-        ...(!routed?buildPayload():{}),signal,max:agent.maxOutputTokens
+        ...(!routed?buildPayload():{}),actorId:agent.id,projectId:task.input?.project,signal,max:agent.maxOutputTokens
       },undefined,{maxRequests:1,onUsage,preferFallback:task.attempt>1&&!agent.fallback,forModel:routed?buildPayload:undefined});
       if(!response)throw Error('The configured model route had no compatible enabled model.');
       return {text:sharedText(response.value),model:response.model,...(assigned?.references?{references:assigned.references}:{})};

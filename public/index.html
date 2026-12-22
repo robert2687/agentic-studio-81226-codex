@@ -15,6 +15,7 @@
     <div class="nav-caption">WORKSPACE</div>
     <nav id="sidebar-nav" aria-label="Workspace">
       <button type="button" class="nav selected" data-view="studio"><span data-icon="home"></span><span class="nav-label">Home</span></button>
+      <button type="button" class="nav" data-view="command"><span data-icon="activity"></span><span class="nav-label">Command Center</span></button>
       <button type="button" class="nav" data-view="history"><span data-icon="projects"></span><span class="nav-label">Projects</span></button>
       <button type="button" class="nav" data-view="session"><span data-icon="activity"></span><span class="nav-label">Active Session</span></button>
       <button type="button" class="nav" data-view="orchestration"><span data-icon="cpu"></span><span class="nav-label">Orchestration</span></button>
@@ -141,6 +142,10 @@
             </section>
           </div>
         </div>
+      </section>
+      <section id="command" class="view" hidden>
+        <div class="intro"><div class="eyebrow">STUDIO OPERATIONS</div><h1>Command Center</h1></div>
+        <div id="command-body"></div>
       </section>
       <section id="workflows" class="view" hidden>
         <div class="intro"><h1>Workflows</h1><p>Connect tasks, review executions and publish approved releases.</p></div>

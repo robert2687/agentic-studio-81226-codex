@@ -69,7 +69,7 @@ $('model-route').onchange=()=>{
   route=$('model-route').value;
   storage.write('agentic-route',route);
 };
-const names={workflows:'Workflows',studio:'Home',history:'Projects',application:'Edit Application',orchestration:'Agent Orchestration',quality:'Testing & Debugging',technical:'Technical Studio',session:'Active Session',library:'Prompt library',settings:'Settings'};
+const names={command:'Command Center',workflows:'Workflows',studio:'Home',history:'Projects',application:'Edit Application',orchestration:'Agent Orchestration',quality:'Testing & Debugging',technical:'Technical Studio',session:'Active Session',library:'Prompt library',settings:'Settings'};
 const modes={professional:'Professional',fast:'Fast',premium:'Premium',plan:'Planning only'};
 const runIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const statusText={running:'In progress',completed:'Released',planned:'Plan ready',failed:'Failed',cancelled:'Cancelled',interrupted:'Interrupted'};
@@ -323,6 +323,12 @@ async function view(name,id,initial){
       if(currentView===navigation)$('technical-status').textContent='Technical Studio could not load. Restart local Studio after installing the update.';
     }
   }
+  if(name==='command'){
+    try{
+      const {mountCommand}=await import('./command.js');
+      if(currentView===navigation)await mountCommand($('command-body'),id);
+    }catch(error){$('command-body').textContent=error.message;}
+  }
   if(name==='workflows'){
     try{
       const {mountWorkflows}=await import('./workflows.js');
@@ -341,7 +347,7 @@ async function view(name,id,initial){
     $('prompt-list').replaceChildren(rows);
     try{
       const {mountLibrary}=await import('./library.js');
-      await mountLibrary($('library-body'),config.prompts);
+      await mountLibrary($('library-body'),config.prompts,id??{});
     }catch(error){$('library-body').textContent=error.message;}
   }
   if(name==='settings' && config){
@@ -349,14 +355,16 @@ async function view(name,id,initial){
     const [,action,project]=github?id.split('/'):[];
     const notice=['pulls','import'].includes(action)?undefined:action;
     const modelRegistry=id==='models';
+    const section=['usage','automation','security'].includes(id)?id:undefined;
     const githubView=action==='pulls'?{tab:'pulls',project}:action==='import'?{tab:'repositories',editImport:true}:undefined;
     if (!settingsPanel) settingsPanel=mountSettings($('settings-body'),async()=>{
       config=await get('config');
       if(!savedDraft&&config.general){$('mode').value=config.general.mode;$('build-type').value=config.general.buildType;}
       syncModelChoices();
-    },workspace,{section:github?'integrations':modelRegistry?'models':undefined,notice,githubView,getRun:()=>run,openHome:()=>navigate('studio'),openProject:id=>openSourceControl(id),editProject:id=>navigate('edit/project/'+id)});
+    },workspace,{section:github?'integrations':modelRegistry?'models':section,notice,githubView,getRun:()=>run,openHome:()=>navigate('studio'),openProject:id=>openSourceControl(id),editProject:id=>navigate('edit/project/'+id)});
     else if(github) settingsPanel.open('integrations',notice,githubView);
     else if(modelRegistry) settingsPanel.open('models');
+    else if(section) settingsPanel.open(section);
     else settingsPanel.reload();
   }
 
@@ -364,6 +372,11 @@ async function view(name,id,initial){
 function locationView(){
   if(!config) return;
   const fragment=location.hash.slice(1);
+  const center=/^command\/([a-f0-9-]{36})$/.exec(fragment);
+  if(center)return view('command',center[1]);
+  const lab=/^library\/(lab|knowledge)(?:\/([a-f0-9-]{36}))?$/.exec(fragment);
+  if(lab)return view('library',{tab:lab[1]==='lab'?'Test lab':'Knowledge',scope:lab[2]??''});
+  if(['settings/automation','settings/usage','settings/security'].includes(fragment))return view('settings',fragment.slice(9));
   if(fragment==='settings/models')return view('settings','models');
   if(fragment==='settings/github'||fragment.startsWith('settings/github/')) return view('settings',fragment.slice(9));
   const technical=/^technical\/([a-f0-9-]{36})$/.exec(fragment);

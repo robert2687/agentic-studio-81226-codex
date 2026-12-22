@@ -490,3 +490,19 @@ body[data-workspace-density=spacious] .stage{min-height:68px}
 .flow-detail,.flow-inspector{overflow-wrap:anywhere;min-width:0}
 #flow-body .flow-inspector .config-card{margin-top:0}
 @media(max-width:850px){.flow-grid,.flow-monitor{grid-template-columns:minmax(0,1fr)}.flow-canvas{min-height:240px;max-height:45vh}.flow-history{max-height:155px;overflow:auto}}
+
+.cc-tools{display:flex;align-items:end;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.cc-tools label{flex:1;max-width:28rem;min-width:12rem}
+.cc-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));gap:10px;margin:12px 0}
+.cc-stat{display:grid;align-content:space-between;gap:12px;background:color-mix(in srgb,var(--accent) 5%,var(--bg));border:1px solid var(--border);border-radius:11px;padding:14px;min-height:92px}
+.cc-stat small{color:var(--muted);font-size:.8rem}
+.cc-stat strong{font-size:1.13rem;letter-spacing:-.02em;color:var(--accent)}
+.cc-content,.cc-stat{min-width:0;overflow-wrap:anywhere}
+.cc-content .settings-actions{gap:15px;margin-block:14px}
+.cc-content .config-field{flex:1;min-width:125px}
+.cc-scroll{overflow:auto;resize:vertical;min-height:100px;max-height:70vh;height:260px}
+.cc-scroll table{border-collapse:collapse;text-align:left;width:100%;font-size:.82rem;font-variant-numeric:tabular-nums}
+.cc-scroll td,.cc-scroll th{padding:10px;border-bottom:1px solid var(--border);min-width:106px;max-width:400px;vertical-align:top}
+.cc-scroll th{position:sticky;top:0;background:var(--panel);color:var(--muted)}
+.cc-content input[type=search]{width:min(100%,360px);margin:8px 0;padding:9px 12px;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:8px}
+#command-body :focus-visible{outline:2px solid var(--accent);outline-offset:3px}

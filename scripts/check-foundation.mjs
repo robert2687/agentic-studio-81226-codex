@@ -212,10 +212,10 @@ try{
     const unchanged=(await readFile(join(source,name))).equals(baseline);
     assert.ok(unchanged,'The source release changed during verification.');
   }
-  for(const name of ['settings.sqlite','github.sqlite','agents.sqlite','quality.sqlite']){
+  for(const [name,version] of Object.entries({'settings.sqlite':3,'github.sqlite':2,'agents.sqlite':1,'quality.sqlite':1,'command.sqlite':1})){
     const db=new DatabaseSync(join(working,name),{readOnly:true});
     try{
-      assert.equal(db.prepare('PRAGMA user_version').get().user_version,['agents.sqlite','quality.sqlite'].includes(name)?1:2);
+      assert.equal(db.prepare('PRAGMA user_version').get().user_version,version);
       assert.equal(db.prepare('PRAGMA quick_check(1)').get().quick_check,'ok');
     }finally{db.close();}
   }

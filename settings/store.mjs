@@ -71,6 +71,9 @@ export function createSettings(filename) {
     CREATE INDEX IF NOT EXISTS usage_time ON usage(time);
   `,`
     CREATE TABLE IF NOT EXISTS settings_audit (time TEXT NOT NULL, scope TEXT NOT NULL, action TEXT NOT NULL, status INTEGER NOT NULL);
+  `,`
+    CREATE TABLE usage_context(usage_id INTEGER PRIMARY KEY, recorded TEXT NOT NULL, project TEXT, release TEXT, actor TEXT);
+    CREATE INDEX usage_context_project ON usage_context(project,recorded);
   `]);}catch(error){db.close();throw error;}
   const appendAudit=db.prepare('INSERT INTO settings_audit VALUES (?,?,?,?)');
   const readAudit=db.prepare('SELECT time,scope,action,status FROM settings_audit ORDER BY rowid DESC LIMIT 100');
@@ -286,7 +289,17 @@ export function createSettings(filename) {
       configuredModels:all('model').length,audit:readAudit.all()};
   }
 
-  const usageAdd=db.prepare('INSERT INTO usage VALUES (?,?,?,?,?,?,?,?,?)');
+  // Keep the append-only usage table compatible with running v2 instances.
+  const insertUsage=db.prepare('INSERT INTO usage VALUES (?,?,?,?,?,?,?,?,?)');
+  const insertContext=db.prepare('INSERT INTO usage_context VALUES (?,?,?,?,?)');
+  const ledgerRows=db.prepare(`SELECT u.*,c.project,c.release,c.actor FROM usage u
+    LEFT JOIN usage_context c ON c.usage_id=u.rowid AND c.recorded=u.time WHERE u.time>=? ORDER BY u.time DESC`);
+  function addUsage(time,provider,model,agent,ok,input,output,cost,latency,project,release,actor){
+    transaction(()=>{
+      const result=insertUsage.run(time,provider,model,agent,ok,input,output,cost,latency);
+      if(project||release||actor)insertContext.run(result.lastInsertRowid,time,project,release,actor);
+    });
+  }
   const usageRows=db.prepare('SELECT * FROM usage WHERE time>=? AND time<? ORDER BY time DESC');
   const reserving=new Map();
   function budgetCheck(model,agent,input,output,withImages) {
@@ -325,7 +338,8 @@ export function createSettings(filename) {
       const cost=model && model.inputPrice!==null && model.outputPrice!==null && ok
         ? (model.inputPrice*(input??inputEstimate)+model.outputPrice*(output??Math.ceil((result?.text?.length??0)/3)))/1e6 : null;
       const modelName=model?.name??'—';
-      usageAdd.run(stamp(),provider.name,modelName,agent,ok,input,output,cost,Date.now()-start);
+      addUsage(stamp(),provider.name,modelName,agent,ok,input,output,cost,Date.now()-start,
+        payload.projectId||null,payload.releaseId||null,payload.actorId||null);
       onUsage?.({model:modelName,input,output,cost});
     }
   }
@@ -509,5 +523,11 @@ export function createSettings(filename) {
     const a=Buffer.from(typeof password==='string'?password:''),b=Buffer.from(expected);
     return a.length===b.length && timingSafeEqual(a,b);
   }
-  return {view,choices,vision,invoke,hasRoute,allowsFallback,usage,agentProfile,agentSave,general,generalSave,automation,automationSave,enforceApproval,enforceWorkflow,backup,restoreBackup,diagnostics,audit,providerSave,modelSave,routeSave,profileSave,testConnection,testDraft,deleteConfig,duplicateModel,credentials,authorize,profile,close:()=>db.close()};
+  function recordLegacy(provider,model,release,data,latency){
+    const count=value=>Number.isSafeInteger(value)&&value>=0?value:null;
+    addUsage(stamp(),provider,model,'planning',Number(Boolean(data)),
+      count(data?.usage?.prompt_tokens??data?.prompt_eval_count),count(data?.usage?.completion_tokens??data?.eval_count),
+      null,latency,null,release??null,null);
+  }
+  return {recordLegacy,ledger:since=>ledgerRows.all(since),view,choices,vision,invoke,hasRoute,allowsFallback,usage,agentProfile,agentSave,general,generalSave,automation,automationSave,enforceApproval,enforceWorkflow,backup,restoreBackup,diagnostics,audit,providerSave,modelSave,routeSave,profileSave,testConnection,testDraft,deleteConfig,duplicateModel,credentials,authorize,profile,close:()=>db.close()};
 }

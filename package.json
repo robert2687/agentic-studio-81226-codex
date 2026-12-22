@@ -11,6 +11,8 @@
     "test": "node --test"
   },
   "dependencies": {
+    "@opentelemetry/api": "1.9.1",
+    "@opentelemetry/sdk-trace-base": "2.12.2",
     "acorn": "8.19.2",
     "acorn-walk": "8.3.5",
     "diff": "9.0.0",

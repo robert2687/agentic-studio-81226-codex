@@ -359,7 +359,11 @@ export function createOrchestration(filename,{models,runners,pin=()=>({}),concur
   });
   schedule();
 
-  return {overview,saveDefinition,clone,remove,start,detail,decide,cancel,close(){
+  function activity(project,release){
+    return db.prepare(`SELECT data FROM agent_tasks WHERE ? IS NULL OR json_extract(data,'$.input.project')=? OR json_extract(data,'$.input.release')=? ORDER BY status='RUNNING' DESC,rowid DESC LIMIT 100`)
+      .all(project,project,release).map(decode).map(({agent,status,tool,started,finished,created})=>({id:agent.id,name:agent.name,status,tool,started,finished,created}));
+  }
+  return {activity,overview,saveDefinition,clone,remove,start,detail,decide,cancel,close(){
     closed=true;clearTimeout(retryTimer);
     for(const controller of controllers.values())controller.abort();
     db.close();

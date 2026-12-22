@@ -478,6 +478,18 @@ export function createWorkflows(
     }
   }
   return {
+    activity(project,release){
+      return db.prepare(`SELECT data FROM executions WHERE ? IS NULL OR EXISTS(
+        SELECT 1 FROM json_each(executions.data,'$.nodes') n WHERE
+        (n.value->>'type'='GitHub Operation' AND n.value->>'ref'=?) OR
+        (n.value->>'type' IN ('Deployment','Testing') AND n.value->>'ref'=?) OR
+        (n.value->>'type'='Tool Execution' AND n.value->>'tool'=?))
+        ORDER BY json_extract(data,'$.status') IN ('waiting','running') DESC,rowid DESC LIMIT 100`).all(project,project,release,release).map(decode).map(run=>({
+         id:run.id,name:run.name,status:run.status,started:run.started,ended:run.ended,
+         agents:project?[]:run.nodes.filter(n=>n.type==='AI Agent').map(n=>({id:n.ref,name:n.label,tool:'workflow',status:n.status.toUpperCase(),created:run.started,started:n.started,finished:n.ended})),
+         deployments:run.nodes.filter(n=>n.type==='Deployment'&&(!project||n.ref===release)).map(n=>({status:n.status,stage:n.stage,started:n.started,ended:n.ended}))
+        }));
+    },
     action,
     close() {
       for (const r of active.values()) finish(r, 'interrupted');
