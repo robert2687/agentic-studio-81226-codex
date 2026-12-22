@@ -33,6 +33,25 @@ export function sourceControlRoutes(service,{authorized,send,readBody}) {
       }
       if(pathname==='/api/github/repositories'&&method==='POST') return reply(201,await service.createRepo(await readBody(request)));
       if(pathname==='/api/github/repository'&&method==='GET') return reply(200,await service.describe(searchParams.get('account'),searchParams.get('name'),true));
+      if(pathname==='/api/github/clones'&&method==='POST')return reply(202,service.clones.start(await readBody(request,{limit:8000})));
+      const clone=/^\/api\/github\/clones\/([a-f0-9-]{36})(?:\/(events))?$/.exec(pathname);
+      if(clone){
+        const [,id,events]=clone;
+        if(!events&&method==='GET')return reply(200,service.clones.get(id));
+        if(!events&&method==='DELETE')return reply(200,service.clones.cancel(id));
+        if(events&&method==='GET'){
+          service.clones.get(id);
+          response.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store',
+            'X-Content-Type-Options':'nosniff','X-Accel-Buffering':'no'});
+          const heartbeat=setInterval(()=>response.write(': heartbeat\n\n'),15_000);
+          const unsubscribe=service.clones.subscribe(id,job=>{
+            response.write('data: '+JSON.stringify(job)+'\n\n');
+            if(['READY','FAILED','CANCELLED'].includes(job.status))response.end();
+          });
+          response.once('close',()=>{clearInterval(heartbeat);unsubscribe();});
+          return;
+        }
+      }
       if(pathname==='/api/github/projects'&&method==='POST') return reply(201,await service.createProject(await readBody(request)));
       const githubFeature=/^\/api\/github\/projects\/([a-f0-9-]{36})\/(pulls|workflow-runs|publish)(?:\/(\d+)(?:\/(reviews))?)?$/.exec(pathname);
       if(githubFeature){

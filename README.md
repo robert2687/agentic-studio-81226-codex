@@ -53,6 +53,15 @@ Open **Testing & Debugging** to run isolated project tests, inspect diagnostic e
 
 ## GitHub and source control
 
+### Clone a repository
+
+Select **Clone GitHub Repository** from Home, Project Explorer, New Project, or Settings → Integrations → GitHub. Enter a GitHub HTTPS or SSH-form repository address. Studio uses Git over HTTPS for both address formats. For private repositories, select a connected GitHub account with read access. Studio supplies the stored credential to Git for that repository.
+
+**Full Clone** retains history and fetches branches. **Shallow Clone** downloads one commit of the selected or default branch. **Specific Branch** fetches the selected branch and its history. Studio displays Git progress and lets you cancel during transfer or checkout. When the clone is ready, use **Open Project** or find it in Project Explorer.
+
+Clones go in Studio's managed `git-projects` directory. Each clone has a 180-second Git deadline, a 256 MiB or 40,000-file checkout limit, and a monitored 512 MiB disk limit. Studio does not initialize submodules, download Git LFS objects, or run project build scripts during cloning. [Git clone options](https://git-scm.com/docs/git-clone)
+
+
 1. Open **Settings → GitHub Integration** to connect an account, synchronize repositories, or import a public repository by its `owner/repository` name.
 2. Open **Source Control** from the workspace dock. Track a released build to create a local repository, or select an imported project. Edit working files, stage changes, inspect a diff, and commit.
 3. Connect the project to a repository before fetching, pulling, or pushing. Studio requires a clean working tree before pull, switch, or merge. Pull is fast-forward only. A merge can be reviewed and then committed separately. All pushes require confirmation.

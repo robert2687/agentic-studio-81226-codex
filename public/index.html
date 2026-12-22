@@ -40,7 +40,7 @@
     <header class="topbar"><nav class="breadcrumb" aria-label="Breadcrumb"><span data-icon="layers" aria-hidden="true"></span><span>Workspace</span><span class="slash" aria-hidden="true">/</span><strong id="crumb" aria-current="page">Home</strong></nav><div class="connection"><i></i><span id="connection">Connecting</span></div></header>
     <main>
       <section id="studio" class="view">
-        <div class="intro"><div class="eyebrow"><span data-icon="spark"></span> BUILD WORKSPACE</div><h1>Engineering studio</h1><p>Generate a runnable web app from a product brief.</p></div>
+        <div class="intro"><div class="eyebrow"><span data-icon="spark"></span> BUILD WORKSPACE</div><h1>Engineering studio</h1><p>Generate a runnable web app from a product brief.</p><div class="settings-actions"><button type="button" class="primary" id="clone-dashboard">Clone GitHub Repository</button></div></div>
         <div class="studio-grid ide-grid" id="ide-grid">
           <div class="left-column ide-main">
             <section class="panel pipeline" id="execution-pipeline" aria-labelledby="pipeline-title" tabindex="-1">
@@ -89,6 +89,7 @@
         <section class="panel" id="workspace-explorer">
           <div class="panel-heading"><span class="square blue" data-icon="folder"></span><h2>Project Explorer</h2></div>
           <div class="collection" id="workspace-explorer-body">
+          <div class="settings-actions"><button type="button" class="primary" id="clone-explorer">Clone GitHub Repository</button><button type="button" class="subtle" id="new-project">New Project</button></div>
           <div class="history-filters">
             <label>Search runs<input type="search" id="history-query" placeholder="Title or run ID"></label>
             <label>Status<select id="history-status"><option value="">All statuses</option></select></label>

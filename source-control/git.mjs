@@ -7,7 +7,7 @@ export const repoName=/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i;
 export const projectId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const objectId=/^[a-f0-9]{40,64}$/;
 
-export function git(cwd,args,{remote,token,author,allowed=[0]}={}) {
+export function git(cwd,args,{remote,token,author,allowed=[0],signal,onProgress,timeoutMs=90000,maxOutput=4_000_000}={}) {
   const env = {
     PATH:process.env.PATH,TMPDIR:process.env.TMPDIR,LANG:'C',LC_ALL:'C',
     GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_TERMINAL_PROMPT:'0',
@@ -25,26 +25,45 @@ export function git(cwd,args,{remote,token,author,allowed=[0]}={}) {
     '-c','protocol.https.allow=always','-c','http.followRedirects=false','-c','credential.helper=',
     '-c','commit.gpgSign=false','-c','submodule.recurse=false','-c','core.quotePath=false'];
   return new Promise((resolve,reject)=>{
-    const child=spawn('git',[...flags,...args],{cwd,env,stdio:['ignore','pipe','pipe']});
+    if(signal?.aborted)return reject(signal.reason);
+    const group=Boolean(signal)&&process.platform!=='win32';
+    const child=spawn('git',[...flags,...args],{cwd,env,detached:group,stdio:['ignore','pipe','pipe']});
+    const encoded=token&&Buffer.from('x-access-token:'+token).toString('base64');
+    const redact=message=>token?message.split(token).join('[redacted]').split(encoded).join('[redacted]'):message;
+    function stop(){
+      try{if(group&&child.pid)process.kill(-child.pid,'SIGKILL');else child.kill('SIGKILL');}
+      catch(error){if(error.code!=='ESRCH')child.kill('SIGKILL');}
+    }
+    const abort=()=>stop();
+    signal?.addEventListener('abort',abort,{once:true});
     const chunks=[],errors=[];
     let size=0,limit=false,timedOut=false;
-    const timeout=setTimeout(()=>{timedOut=true;child.kill('SIGKILL');},90000);
+    const timeout=setTimeout(()=>{timedOut=true;stop();},timeoutMs);
+    const cleanup=()=>{clearTimeout(timeout);signal?.removeEventListener('abort',abort);};
+    let pending='';
     function collect(target,chunk){
       size+=chunk.length;
-      if(size>4_000_000){limit=true;child.kill('SIGKILL');}
+      if(size>maxOutput){limit=true;stop();}
       else target.push(chunk);
     }
     child.stdout.on('data',chunk=>collect(chunks,chunk));
-    child.stderr.on('data',chunk=>collect(errors,chunk));
-    child.on('error',()=>{clearTimeout(timeout);reject(Error('Git is unavailable. Install Git and restart Studio.'));});
+    child.stderr.on('data',chunk=>{
+      collect(errors,chunk);
+      if(!onProgress||limit)return;
+      const lines=(pending+chunk.toString('utf8')).split(/[\r\n]+/);
+      pending=lines.pop();
+      for(const line of lines)if(line.trim())onProgress(redact(line).trim().slice(0,350));
+    });
+    child.on('error',()=>{cleanup();reject(Error('Git is unavailable. Install Git and restart Studio.'));});
     child.on('close',code=>{
-      clearTimeout(timeout);
+      cleanup();
+      if(signal?.aborted)return reject(signal.reason);
+      if(onProgress&&pending.trim())onProgress(redact(pending).trim().slice(0,350));
       const output=Buffer.concat(chunks).toString('utf8');
       if(!limit&&!timedOut&&allowed.includes(code)) return resolve({code,output});
       if(limit) return reject(Error('Git output exceeded the workspace limit.'));
       if(timedOut) return reject(Error('Git timed out. Check network connectivity and repository size.'));
-      let message=Buffer.concat(errors).toString('utf8').trim();
-      if(token) message=message.split(token).join('[redacted]').split(Buffer.from('x-access-token:'+token).toString('base64')).join('[redacted]');
+      const message=redact(Buffer.concat(errors).toString('utf8').trim());
       reject(Error(message.slice(0,1200)||'Git could not complete this operation.'));
     });
   });

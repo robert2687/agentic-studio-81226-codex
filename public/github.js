@@ -77,6 +77,93 @@ function dialog(title,content,onSubmit,{submit='Save',extra=[]}={}){
   popup.showModal();
   return popup;
 }
+const cloneLabels={VALIDATING:'Validating',AUTHENTICATING:'Authenticating',CLONING:'Cloning',CHECKING_OUT:'Checking out',
+  INDEXING:'Indexing',READY:'Ready',FAILED:'Failed',CANCELLED:'Cancelled'};
+const cloneTerminal=new Set(['READY','FAILED','CANCELLED']);
+export function openCloneDialog({repository='',account='',openProject=id=>{location.hash='edit/project/'+id;}}={}){
+  const popup=el('dialog',undefined,'git-dialog clone-dialog');
+  popup.setAttribute('aria-label','Clone GitHub Repository');
+  const form=el('form'),url=input(repository),name=input(),branch=input();
+  url.required=true;url.placeholder='https://github.com/owner/repository.git';url.spellcheck=false;
+  const accounts=select([['','Public access']],''),destination=select([['workspace','Studio workspace · git-projects']],'workspace');
+  const mode=select([['full','Full Clone'],['shallow','Shallow Clone'],['branch','Specific Branch']],'full');
+  mode.onchange=()=>{branch.required=mode.value==='branch';};
+  name.maxLength=100;branch.maxLength=160;
+  const fields=el('div',undefined,'config-fields');
+  fields.append(field('Repository URL',url),field('GitHub Account',accounts),field('Destination Directory',destination),
+    field('Project Name',name),field('Branch',branch),field('Clone Mode',mode));
+  const live=el('p',undefined,'config-live');live.role='status';
+  const details=el('dl',undefined,'config-description');
+  const logs=el('pre',undefined,'clone-progress');logs.setAttribute('aria-label','Git process output');logs.hidden=true;
+  const start=el('button','Clone Repository','primary');start.type='submit';start.disabled=true;
+  let job,stream,timer,polling,pending=false;
+  const busy=()=>pending||job&&!cloneTerminal.has(job.status);
+  const cancel=button('Cancel',async()=>{
+    if(!job||cloneTerminal.has(job.status)){popup.close();return;}
+    cancel.disabled=true;
+    try{await request('/clones/'+job.id,'DELETE');announce(live,'Cancelling clone…');}
+    catch(error){announce(live,error.message,true);cancel.disabled=false;}
+  });
+  const open=button('Open Project',()=>{popup.close();openProject(job.projectId);},'primary');open.hidden=true;
+  form.append(fields,live,details,logs,row(cancel,start,open));popup.append(el('h2','Clone GitHub Repository'),form);
+  document.body.append(popup);
+  popup.oncancel=event=>{if(busy())event.preventDefault();};
+  function stop(){
+    stream?.close();clearInterval(timer);clearTimeout(polling);
+  }
+  popup.onclose=()=>{stop();popup.remove();};
+  function renderDetails(){
+    const elapsed=Math.max(0,Math.floor(((cloneTerminal.has(job.status)?Date.parse(job.updatedAt):Date.now())-Date.parse(job.startedAt))/1000));
+    details.replaceChildren(...[['Repository',job.repository],['Branch',job.branch||'Repository default'],['Destination',job.destination],
+      ['Elapsed time',elapsed+' s']].flatMap(([label,value])=>[el('dt',label),el('dd',value)]));
+  }
+  function show(next){
+    const changed=job?.status!==next.status;
+    job=next;renderDetails();
+    if(changed||!live.textContent)announce(live,cloneLabels[job.status]+(job.error?' · '+job.error:''),job.status==='FAILED');
+    if(job.messages.length){
+      logs.hidden=false;logs.textContent=job.messages.join('\n');logs.scrollTop=logs.scrollHeight;
+    }
+    if(!cloneTerminal.has(job.status))return;
+    stop();open.hidden=job.status!=='READY';start.hidden=job.status==='READY';
+    start.disabled=false;fields.removeAttribute('inert');cancel.disabled=false;cancel.textContent='Close';
+  }
+  function poll(){
+    polling=setTimeout(async()=>{
+      if(!popup.open||cloneTerminal.has(job.status))return;
+      try{show(await request('/clones/'+job.id));if(!cloneTerminal.has(job.status))poll();}
+      catch(error){announce(live,error.message,true);if(error.status===404||error.status===401){
+        stop();job={...job,status:'FAILED'};start.disabled=false;cancel.disabled=false;fields.removeAttribute('inert');
+      }else poll();}
+    },1000);
+  }
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(busy())return;
+    pending=true;start.disabled=true;cancel.disabled=true;fields.setAttribute('inert','');
+    try{
+      job=null;logs.hidden=true;details.replaceChildren();announce(live,'Starting clone…');
+      const started=await request('/clones','POST',{url:url.value,account:accounts.value,destination:destination.value,
+        name:name.value,branch:branch.value,mode:mode.value});
+      show(started);cancel.disabled=false;cancel.textContent='Cancel Clone';
+      stream=new EventSource('/api/github/clones/'+started.id+'/events');
+      stream.onmessage=event=>show(JSON.parse(event.data));
+      stream.onerror=()=>{stream.close();if(!cloneTerminal.has(job.status))poll();};
+      timer=setInterval(renderDetails,1000);
+    }catch(error){announce(live,error.message,true);start.disabled=false;cancel.disabled=false;fields.removeAttribute('inert');}
+    finally{pending=false;}
+  };
+  popup.showModal();
+  status().then(state=>{
+    accounts.append(...state.accounts.map(item=>{const option=el('option',item.login);option.value=item.id;return option;}));
+    if(state.accounts.some(item=>item.id===account))accounts.value=account;
+    start.disabled=false;
+  }).catch(error=>{
+    announce(live,error.status===401?'Unlock Settings to clone a repository.':error.message,true);
+    if(error.status===401)form.append(button('Open Settings',()=>{popup.close();location.hash='settings/github';}));
+  });
+}
+
 function detail(items){
   const list=el('dl',undefined,'config-details');
   for(const [name,value] of items) {
@@ -142,6 +229,7 @@ export function githubSettings(root,{openProject,editProject,getRun,notice,initi
   function selectAccount(current=account){
     return select([['','No account · public read only'],...state.accounts.map(item=>[item.id,item.login])],current);
   }
+  const openClone=repo=>openCloneDialog({repository:repo?.url,account,openProject:editProject});
   function repositoryDialog(existing){
     const name=input(existing?.fullName??'');name.required=true;
     const identity=selectAccount();
@@ -284,6 +372,7 @@ export function githubSettings(root,{openProject,editProject,getRun,notice,initi
       control.setAttribute('aria-pressed',String(section===id));return control;
     }));
     tabs.classList.add('github-tabs');
+    tabs.append(button('Clone GitHub Repository',()=>openClone(),'primary'));
     if(!['account','repositories'].includes(section)){content.replaceChildren(tabs,projectSection());return;}
     const tokens=button('Connect with token',()=>tokenDialog());
     tokens.disabled=!state.encryptionReady;
@@ -312,14 +401,14 @@ export function githubSettings(root,{openProject,editProject,getRun,notice,initi
         (!filter||filter==='organization'&&item.organization||filter===item.visibility));
       repositoryList.replaceChildren(...values.map(item=>card(item.fullName,message(item.description||'No description.'),
         detail([['Visibility',item.visibility],['Default branch',item.defaultBranch],['Permissions',repoPerms(item)]]),
-        row(button('Repository details',()=>showDetails(item)),button('Import or connect',()=>repositoryDialog(item)),link('Open on GitHub',item.url)))));
+        row(button('Repository details',()=>showDetails(item)),button('Clone repository',()=>openClone(item)),button('Import or connect',()=>repositoryDialog(item)),link('Open on GitHub',item.url)))));
       if(!values.length) repositoryList.append(message(loadedAccount===account?'No repositories match these filters.':'Sync a connected account or enter a public GitHub repository directly.'));
     }
     searchBox.oninput=()=>{search=searchBox.value;draw();};kind.onchange=()=>{filter=kind.value;draw();};draw();
     const accountsCard=card('GitHub accounts',
       message(state.oauthReady?'Connect through your configured GitHub App or use a scoped token.':state.encryptionReady?'Configure the GitHub App client ID, secret, and callback URL on the server to enable OAuth.':'Configure STUDIO_CREDENTIAL_KEY to save GitHub credentials securely. Public repositories can still be imported.'),
       row(connect,tokens),...accounts);
-    const repositoriesCard=card('Repository manager',field('Account',picker),row(refresh,create,button('Import or connect repository',()=>repositoryDialog(),'primary')),
+    const repositoriesCard=card('Repository manager',field('Account',picker),row(refresh,create,button('Import or connect repository',()=>repositoryDialog())),
       row(field('Search repositories',searchBox),field('Repository filter',kind)),repositoryList);
     content.replaceChildren(tabs,...(section==='account'?[accountsCard,repositoriesCard]:[repositoriesCard]));
   }

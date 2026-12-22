@@ -1,5 +1,6 @@
 import { migrate } from '../platform/sqlite.mjs';
 import { createEditor } from '../editor/store.mjs';
+import { cloneInto, createCloneManager, ensureCloneRoot, installProject } from './clone.mjs';
 import { publishPreview, scanOutgoing } from './publish.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -103,6 +104,7 @@ async function exchange(parameters){
 export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>null}){
   const root=join(dir,'git-projects');
   await mkdir(root,{recursive:true,mode:0o700});
+  await ensureCloneRoot(root);
   const filename=join(dir,'github.sqlite');
   const db=new DatabaseSync(filename);
   await chmod(filename,0o600);
@@ -257,6 +259,12 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
     try{return await fn();}
     finally{locks.delete(id);}
   }
+  const clones=createCloneManager({root,save,authenticate:async({account,repository:repo},signal)=>{
+    const token=await getToken(account);
+    signal.throwIfAborted();
+    try{return {remote:repository(await github('/repos/'+repo,token,{signal})),token};}
+    catch(error){if(account&&error.status===401)updateProfile(account,{status:'reauthorize'});throw error;}
+  }});
   async function createProject(body,starterFiles){
     const run=body.run||null;
     if(run&&!projectId.test(run)) throw Error('Invalid Studio run.');
@@ -268,14 +276,14 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
       const remote=body.repository?await describe(body.account,body.repository):null;
       if(!remote&&!files) throw Error('Choose a released build or a GitHub repository.');
       const account=remote?(body.account||null):null;
-      const token=await getToken(account),url=remote?githubRemote(remote.fullName):null;
+      const token=await getToken(account);
+      await ensureCloneRoot(root);
       const id=randomUUID(),temporary=await mkdtemp(join(root,'import-'));
       try{
-        if(remote) await git(temporary,['clone','--no-recurse-submodules','--origin','origin','--',url,'.'],{remote:url,token});
+        if(remote) await cloneInto(temporary,{repository:remote.fullName,token});
         else await git(temporary,['init','-b','main']);
         if(files&&(!remote||body.includeBuild!==false)) await importFiles(temporary,files);
-        await rename(temporary,path(id));
-        return save({id,name:name||remote?.name||'Generated build',run,account,remote,synchronizedAt:remote?now():null});
+        return await installProject(temporary,path(id),()=>save({id,name:name||remote?.name||'Generated build',run,account,remote,synchronizedAt:remote?now():null}));
       }finally{await rm(temporary,{recursive:true,force:true});}
     });
   }
@@ -456,7 +464,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
       const results=await api(project.account,project.path+'/dependabot/alerts?state=open&per_page=100');
       return results.map(a=>({number:a.number,severity:a.security_advisory?.severity,package:a.dependency?.package?.name}));
     },
-    editor,openRunProject,createStarter:(name,files)=>createProject({name},files),
+    editor,openRunProject,clones,createStarter:(name,files)=>createProject({name},files),
     status,startOAuth,finishOAuth,connectToken,disconnect:id=>{if(!dropAccount.run(id).changes)throw Error('GitHub account not found.');},
     repoList,describe,createRepo,createProject,projectRemote,action,suggest,syncBuild,listPulls,pullDetails,listActions,createPull,reviewPull,publish,
     publishPreview:id=>publishPreview(path(get(id).id)),

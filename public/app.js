@@ -2,7 +2,7 @@ import { mountApplicationEditor } from './application-editor.js';
 import { enhanceEditor, initAppearance } from './appearance.js';
 import { mountSettings } from './settings.js';
 import { mountWorkspace } from './workspace.js';
-import { mountSourceControl } from './github.js';
+import { mountSourceControl, openCloneDialog } from './github.js';
 
 const paths={
   layers:'<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
@@ -650,6 +650,25 @@ function openSourceControl(id,activate=true){
   });
   sourceControlPanel.open(id);
 }
+const openRepositoryClone=()=>openCloneDialog({openProject:id=>navigate('edit/project/'+id)});
+$('clone-dashboard').onclick=openRepositoryClone;
+$('clone-explorer').onclick=openRepositoryClone;
+$('new-project').onclick=()=>{
+  const modal=node('dialog',undefined,'git-dialog');
+  modal.setAttribute('aria-label','New Project');
+  const actions=node('div',undefined,'git-actions');
+  for(const [label,action,style] of [
+    ['Clone GitHub Repository',openRepositoryClone,'primary'],
+    ['Build an application',()=>{navigate('studio');$('brief').focus();},'subtle'],
+    ['Cancel',()=>{},'subtle']
+  ]){
+    const control=node('button',label,style);
+    control.type='button';control.onclick=()=>{modal.close();action();};actions.append(control);
+  }
+  modal.append(node('h2','New Project'),actions);
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);modal.showModal();
+};
 let triedProjectAuthorization=false;
 async function loadEditableProjects(navigation){
   const area=$('editable-projects');

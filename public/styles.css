@@ -511,3 +511,8 @@ body[data-workspace-density=spacious] .stage{min-height:68px}
 .workspace-heading { margin:14px 10px 5px; font:11px var(--mono); letter-spacing:.12em; color:var(--accent); grid-column:1/-1 }
 .nav-collapsed .workspace-heading { display:none }
 @media(max-width:480px){ .sidebar:not(.workspace-window) #sidebar-nav { max-height:40vh } }
+
+.clone-dialog .config-fields{margin-top:12px}
+.clone-dialog dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px}
+.clone-dialog dd{margin:0;overflow-wrap:anywhere}
+.clone-progress{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
