@@ -172,7 +172,7 @@ body[data-studio-view=home]:not(.workspace-nav-detached){padding-bottom:var(--st
 body:not(.show-panels)[data-interface=simple] #workspace-dock,
 body[data-interface=advanced] #panel-toggle,body[data-studio-view=home]:not(.workspace-nav-detached) #panel-toggle,
 body[data-interface=advanced] .stage-simple,
-body[data-interface=simple] :is(.stage-detail,.stage p,.studio-tools,.telemetry,#clone-dashboard,.studio-topbar-end>a,.studio-profile,.intro .eyebrow),
+body[data-interface=simple] :is(.stage-detail,.stage p,.studio-tools,.telemetry,.studio-topbar-end>a,.studio-profile,.intro .eyebrow),
 body[data-interface=simple]:not(.show-panels) [data-panel-mode=docked]>.workspace-panel-heading .workspace-controls,
 body[data-interface=simple]:not(.show-panels) #workspace-terminal[data-panel-mode=docked],
 body[data-interface=simple]:not(.show-panels) .application-diagnostics[data-panel-mode=docked]:has([data-empty=true]),
@@ -228,3 +228,21 @@ body[data-interface=simple] .composer-footer{flex-wrap:wrap}
 .copilot-review pre,.assistant-context details pre{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;max-height:32vh}
 .copilot-review .application-actions{position:sticky;bottom:0;padding:10px;background:var(--bg)}
 @media(max-width:600px){.assistant-context.assistant-expanded[open]{inset:3vh 3vw auto;width:94vw;max-height:94vh;resize:none}}
+
+.workflow-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:20px}
+.workflow-cards .workflow-card{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:clamp(18px,2.4vw,32px);margin:0;border-radius:var(--studio-radius-xl)}
+.workflow-card h2{margin:0;font-size:clamp(22px,2vw,30px);letter-spacing:-.035em;color:var(--text)}
+.workflow-card p{margin:0;color:var(--muted);line-height:1.55}
+.workflow-card textarea{box-sizing:border-box;width:100%;resize:vertical;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
+.workflow-card .studio-glyph{width:36px;height:36px;border-radius:11px;background:color-mix(in srgb,var(--accent) 15%,var(--panel))}
+.workflow-card .studio-actions{margin-top:auto}
+.workflow-card a.primary{display:inline-flex;align-items:center;text-decoration:none;padding:10px 16px;border-radius:9px}
+.workspace-insights{margin-block:20px}
+.workspace-insights summary,.settings-advanced summary{cursor:pointer;padding:10px;color:var(--muted)}
+.settings-advanced button{display:block;width:100%;margin-block:4px}
+#dashboard-root .studio-widget-heading{flex-wrap:wrap}
+#dashboard-root input[type=search]{max-width:100%}
+@media(min-width:901px){
+  #application .application-grid:not(:has(.application-inspector[data-panel-mode=docked])){grid-template-columns:clamp(240px,var(--application-files-width,29%),40%) minmax(0,1fr)}
+}
+@media(max-width:780px){.workflow-cards{grid-template-columns:1fr}}

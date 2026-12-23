@@ -19,6 +19,8 @@ async function directory(t){
 
 test('command registry ranks available commands and filters private actions until authorized',()=>{
   const registry=createCommandRegistry();
+  assert.equal(rankCommands(registry.list(true),'build an app')[0].route,'studio');
+  assert.equal(rankCommands(registry.list(true),'AI chat')[0].route,'history');
   assert.ok(!registry.list(false).some(item=>item.id==='clone'));
   assert.equal(rankCommands(registry.list(true),'clone')[0].route,'clone');
   assert.equal(rankCommands(registry.list(true),'model registry')[0].route,'settings/models');

@@ -14,11 +14,9 @@ export const categories={
 };
 const commandDefinitions=[
   define('home','Home','Open the Studio dashboard','home','home','overview start'),
-  define('create','Create New Project','Open application generation','studio','spark','app build generate'),
+  define('create','Build an app','Create a new project','studio','spark','brief application build generate'),
   define('clone','Clone GitHub Repository','Start a real Git clone','clone','git','import repository','session'),
-  define('projects','Open Project','Browse the project explorer','history','projects','recent files'),
-  define('editor','Open Code Editor','Choose a working project in the editor','history','code','source edit','session'),
-  define('assistant','Open AI Chat','Open the build assistant','studio','spark','brief conversation'),
+  define('projects','Edit with AI','Open Project in the editor','history','projects','recent files code source edit assistant chat conversation'),
   define('github','Open GitHub Manager','Browse repositories and account settings',repositoryRoute,'git','repositories sync','session'),
   define('source','Source Control','Open commits, diffs and repository status','source','git','git branch conflict','session'),
   define('agents','Start AI Agent','Configure an agent run with authorized tools','orchestration?tab=new','cpu','agent task run','session'),

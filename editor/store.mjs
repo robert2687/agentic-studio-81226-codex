@@ -320,7 +320,7 @@ export function createEditor({db,getProject,projectPath,exclusive,settings,dupli
     assistant.jobs.decide(id,key,'CANCELLED','Rejected');
     return {rejected:true};
   }
-  return {assistant,approvals,inspectProposal,rejectProposal,describe,read:mustRead,readOptional:read,format:(id,body)=>{cwd(id);return formatFile(body.path,body.contents);},
+  return {assistant,approvals,capture,inspectProposal,rejectProposal,describe,read:mustRead,readOptional:read,format:(id,body)=>{cwd(id);return formatFile(body.path,body.contents);},
     validate:(id,body)=>{cwd(id);checkContent(body.contents);if(typeof body.contents!=='string')throw Error('Choose a text file.');return validateFile(requireEditable(body.path),body.contents);},
     save,undo:id=>changeHistory(id,false),redo:id=>changeHistory(id,true),createSnapshot,snapshotChanges,restore,propose,proposeTest,applyProposal,preview,
     openRun:async(id,open)=>{

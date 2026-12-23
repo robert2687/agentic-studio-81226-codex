@@ -2,7 +2,7 @@ import { element as make,actionButton as button,downloadText } from '/src/compon
 import { enhanceEditor } from './appearance.js';
 import { renderDiff } from './github.js';
 
-const modes={code:'Code',visual:'Visual',preview:'Preview',ai:'AI Assistant'};
+const modes={preview:'Preview',code:'Code',visual:'Visual',ai:'AI Assistant'};
 const properties={'color':'Text color','background-color':'Background','padding':'Padding','margin':'Margin','gap':'Gap','width':'Width','height':'Height','font-family':'Font family','font-size':'Font size','font-weight':'Font weight','border-radius':'Corner radius'};
 function field(name,input){
   const element=make('label',undefined,'config-field');
@@ -37,7 +37,7 @@ async function request(path,method='GET',body,signal){
   return data;
 }
 
-export function mountApplicationEditor({storage,openProject,openSourceControl,openSettings,openPullRequests,openImport,modelChoices}){
+export function mountApplicationEditor({storage,activatePanel,openProject,openSourceControl,openSettings,openPullRequests,openImport,modelChoices}){
   const area=Object.fromEntries(['title','meta','toolbar','status','files','surface','inspector','inspector-title','diagnostics'].map(key=>[key,document.getElementById('application-'+key)]));
   const documents=new Map();
   let active='',openTabs=[],project,mode='code',selection='',viewport='desktop',entry='',sequence=0;
@@ -93,7 +93,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     }
     if(busy&&project){openProject('project',project.project.id);return;}
     if(dirty()&&!window.confirm('Open another project and discard unsaved editor changes?')){openProject('project',project.project.id);return;}
-    conversation='main';intent='ask';lastResult='';testEvidence='';
+    conversation='main';intent='edit';lastResult='';testEvidence='';
     documents.clear();
     project=null;
     area.title.textContent='Edit Application';
@@ -106,8 +106,8 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       if(generation!==sequence)return;
       project=info;
       const previous=stored(info.project.id);
-      assistantOpen=previous.mode==='ai'||previous.assistantOpen===true;
-      mode=Object.hasOwn(modes,previous.mode)&&previous.mode!=='ai'?previous.mode:'code';
+      assistantOpen=previous.assistantOpen!==false;
+      mode=Object.hasOwn(modes,previous.mode)&&previous.mode!=='ai'?previous.mode:info.entry?'preview':'code';
       viewport=['desktop','tablet','mobile'].includes(previous.viewport)?previous.viewport:'desktop';
       entry=info.files.includes(previous.entry)?previous.entry:info.entry;
       active=info.files.includes(file)?file:info.files.includes(previous.active)?previous.active:entry||info.files[0]||'';
@@ -116,7 +116,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       selection=typeof previous.selection==='string'?previous.selection:'';
       issues=[];runtime=[];filter='';aiPaths=new Set();proposal=null;aiInstruction='';versionChoice='';snapshotChoice='';
       area.title.textContent=info.project.name;
-      area.meta.textContent=info.project.remote?.fullName??'Local working copy';
+      area.meta.textContent='Edit with AI · '+(info.project.remote?.fullName??'Local working copy');
       status();
       if(active)await selectFile(active);
       else{toolbar();fileExplorer();render();diagnostics();}
@@ -147,7 +147,10 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     remember();toolbar();fileExplorer();render();diagnostics();
   }
   async function refresh(changed=[]){
-    project=await request(path());
+    const original=project.project.id;
+    const updated=await request(path());
+    if(project?.project.id!==original)return;
+    project=updated;
     builtPreviews.delete(project.project.id);
     for(const name of changed)documents.delete(name);
     openTabs=openTabs.filter(name=>project.files.includes(name));
@@ -166,7 +169,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     const nav=make('nav',undefined,'application-modes');
     nav.setAttribute('aria-label','Editor modes');
     for(const [key,name] of Object.entries(modes)){
-      if(key==='ai')continue;
+      if(key==='ai'||key==='visual')continue;
       const control=button(name,()=>switchMode(key));
       control.setAttribute('aria-pressed',String(mode===key));
       nav.append(control);
@@ -181,14 +184,24 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     const actions=make('div');
     actions.onclick=event=>{if(event.target.closest('button'))more.open=false;};
     more.append(make('summary','More'),actions);
-    actions.append(button('Save As',saveAs),
+    actions.append(button('Visual editor',()=>switchMode('visual')),button('Save As',saveAs),
       ...(current()?[button('Download current file',()=>downloadText(active,current().draft))]:[]),
       button('Deploy',()=>{location.hash='workflows/deployment';}),
       button('Versions',openVersions),button('Import Project',openImport),button('Source Control',()=>openSourceControl(project.project.id)),
       button('Testing & Debugging',()=>{location.hash='quality/'+project.project.id;}),
       button('Technical Studio',()=>{location.hash='technical/'+project.project.id;}),
       ...(project.project.remote?[button('Pull Requests',()=>openPullRequests(project.project.id))]:[]));
-    area.toolbar.replaceChildren(nav,row(save,undo,redo,more));
+    const download=button('Export',c=>handle(c,async()=>{
+      if(dirty())throw Error('Save your changes before exporting.');
+      const response=await fetch('/api/editor/'+path('export'));
+      if(!response.ok)throw Error((await response.json()).error||'Export failed.');
+      const link=make('a');
+      link.href=URL.createObjectURL(await response.blob());
+      link.download='project-source.zip';link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    }));
+    download.title='Download saved editable source files';
+    area.toolbar.replaceChildren(nav,row(undo,redo,save,download,more));
   }
   function fileExplorer(){
     const search=input(filter,'search');
@@ -276,7 +289,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     const assistant=make('details',undefined,'assistant-context');
     assistant.open=assistantOpen||mode==='ai';
     assistant.ontoggle=()=>{if(assistant.isConnected){assistantOpen=assistant.open;remember();}};
-    assistant.append(make('summary','Studio Copilot · AI Assistant'));
+    assistant.append(make('summary','Edit with AI'));
     area.files.prepend(assistant);
     const fillAssistant=()=>{
       if(assistant.open&&!assistant.querySelector('textarea'))renderAI(assistant);
@@ -288,7 +301,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       area.inspector.append(make('p','Review the changes before applying them.'));
       return;
     }
-    if(mode==='visual'){renderVisual();return;}
+    if(mode==='visual'){activatePanel('application-inspector');renderVisual();return;}
     renderCode();
     const find=make('details',undefined,'editor-search');
     find.append(make('summary','Find & replace'),...area.inspector.childNodes);
@@ -841,13 +854,17 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       instruction.value=aiInstruction='Analyze the latest build, test and runtime errors. Cite evidence and affected files. Propose a minimal fix and explain how to verify it.';
       instruction.focus();
     });
-    host.append(make('strong',project.project.name),connection,expand,history,thread,live,activity,stop,field('Mode',modePicker),field('Model',model),
-      field('Message',instruction),picker,contextTools,delegates,backups,field('Share saved selections, project paths, Git status, recent chat and diagnostics with the model',approved),
-      row(button('Send',submit,'primary'),button('Retry',submit),diagnose,docs,button('Clear chat',c=>handle(c,async()=>{
+    const submitMessage=button('Edit with AI',submit,'primary');
+    const tools=make('details');
+    tools.append(make('summary','Build, test and project tools'),contextTools,delegates,backups);
+    host.append(connection,expand,history,thread,live,activity,stop,field('Mode',modePicker),field('Model',model),
+      field('Message',instruction),picker,field('Share saved selections, project paths, Git status, recent chat and diagnostics with the model',approved),
+      row(submitMessage,diagnose,docs,button('Clear chat',c=>handle(c,async()=>{
         if(window.confirm('Clear saved conversation and assistant build messages for this project?')){
           await request(base+'/clear-chat','POST',{conversation});await reload();
         }
-      }))),row(build,tests,button('Preview',()=>previewAction('start')),button('Restart preview',()=>previewAction('restart')),button('Stop preview',()=>previewAction('stop')),
+      }))),tools);
+    tools.append(row(build,tests,button('Preview',()=>previewAction('start')),button('Restart preview',()=>previewAction('restart')),button('Stop preview',()=>previewAction('stop')),
         button('Build logs',c=>handle(c,async()=>{
           const jobs=await request(base+'/executions?conversation='+encodeURIComponent(conversation));
           const build=jobs.find(job=>job.tool==='build.start');
@@ -857,6 +874,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
         })),button('Git changes',()=>openSourceControl(id))));
     const processControls=[build,tests,...[...host.querySelectorAll('button')].filter(el=>['Preview','Restart preview','Stop preview'].includes(el.textContent))];
     const permissions=()=>{
+      submitMessage.textContent=intent==='ask'?'Ask':intent==='agent'?'Plan changes':'Edit with AI';
       for(const control of processControls){control.disabled=intent!=='agent';control.title=intent!=='agent'?'Choose Agent mode to run processes':'';}
     };
     modePicker.onchange=()=>{intent=modePicker.value;approved.checked=false;permissions();};
@@ -878,7 +896,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
           if(!here())return;
           issues=pending.changes.flatMap(change=>change.issues??[]);proposal=null;
           lastResult=result.report+'\nBuild and tests not run.';
-          mode='code';await refresh(result.changed);status(lastResult);
+          mode=entry?'preview':'code';await refresh(result.changed);status(lastResult);
           if(rerun&&here())setTimeout(()=>{
             if(here()&&intent==='agent')area.files.querySelector(lastBuildFailed?'[data-copilot-build]':'[data-copilot-tests]')?.click();
           },0);
@@ -987,6 +1005,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       else editorText.removeAttribute('aria-invalid');
       editorText.dispatchEvent(new Event('editor-diagnostics'));
     }
+    if(runtime.length||issues.some(issue=>issue.severity==='error'))activatePanel('application-diagnostics');
     area.diagnostics.dataset.empty=String(!issues.length&&!runtime.length);
     area.diagnostics.replaceChildren(...issues.map(issue=>{
       const item=button(issue.path+(issue.line?':'+issue.line:'')+' · '+issue.message,control=>handle(control,async()=>{
@@ -1058,7 +1077,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       status('This project moved to Trash in another tab. Restore it before saving. Your open edits are still here.',true);
       return false;
     }
-    conversation='main';intent='ask';lastResult='';testEvidence='';
+    conversation='main';intent='edit';lastResult='';testEvidence='';
     documents.clear();
     openTabs=[];
     project=null;

@@ -191,6 +191,9 @@ try{
   const projectPath='/api/editor/projects/'+project.id;
   const file=await api(projectPath+'/file?path=index.html');
   await api(projectPath+'/file',{method:'PUT',json:{path:'index.html',contents:file.contents+'\n<!-- smoke edit -->',expected:file.contents}});
+  const sourceZip=await api(projectPath+'/export');
+  assert.equal(sourceZip.readUInt32LE(0),0x04034b50);
+  assert.ok(sourceZip.includes(Buffer.from('<!-- smoke edit -->')));
   await api(projectPath+'/snapshot',{method:'POST',json:{title:'Smoke snapshot'}});
   assert.match((await api('/api/settings/automation/run',{method:'POST',json:{workflow:'tests',run:generated.id}})).output,/passed/);
   const audit=(await api('/api/settings/diagnostics')).audit;

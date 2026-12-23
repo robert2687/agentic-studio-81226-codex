@@ -248,6 +248,10 @@ async function track(id,initial){
       showRunFeedback();
       screen();
       if(run.status==='running') poll=setTimeout(refresh,400);
+      else if(foregroundBuild===id){
+        foregroundBuild=undefined;
+        if(run.status==='completed'&&run.hasFiles&&location.hash==='#run/'+id)navigate('edit/run/'+id);
+      }
     } catch(error){
       if(track.current!==marker) return;
       if(error.status===404){
@@ -289,9 +293,9 @@ function renderHistory(){
     const item=node('div',undefined,'project-history-row');
     item.append(link);
     if(entry.status==='completed'){
-      const edit=node('a','Edit Application','subtle');
+      const edit=node('a','Edit with AI','subtle');
       edit.href='#edit/run/'+entry.id;
-      edit.setAttribute('aria-label','Edit Application: '+entry.title);
+      edit.setAttribute('aria-label','Edit with AI: '+entry.title);
       item.append(edit);
     }
     rows.append(item);
@@ -356,9 +360,12 @@ async function view(name,id,initial){
     try{
       const {mountDashboard}=await import('/src/components/dashboard/Dashboard.js');
       if(currentView!==navigation)return;
-      dashboardPanel??=mountDashboard($('dashboard-root'),{run:navigate,clone:openRepositoryClone,icons:paintIcons});
+      dashboardPanel??=mountDashboard($('dashboard-root'),{
+        run:navigate,icons:paintIcons,storage,modelName:()=>$('model-route').selectedOptions[0]?.textContent,
+        build:brief=>buildApp({brief,mode:'professional',buildType:'prototype',repository:'',attachments:[]})
+      });
       dashboardPanel.open();
-      setupWizard.firstRun();
+
     }catch(error){if(currentView===navigation)$('dashboard-root').textContent=error.message;}
   }
   if(name==='history'){
@@ -588,17 +595,28 @@ async function addAttachments(input){
   listAttachments();
 }
 for(const id of ['files','screenshots']) $(id).onchange=()=>addAttachments($(id));
-$('request').onsubmit=async event=>{
-  event.preventDefault();
-  if($('start').disabled)return;
-  showError();
+let submitting=false,foregroundBuild;
+async function buildApp(input){
+  if(submitting||run?.status==='running')throw Error('A build is in progress. Open Studio to follow or cancel it.');
+  if(!config)throw Error('Studio is still connecting.');
+  submitting=true;
+  const origin=currentView;
+  const fragment=location.hash;
   $('start').disabled=true;
   try{
-    const initial=await api('runs',{brief:$('brief').value,mode:$('mode').value,buildType:$('build-type').value,repository:$('repository').value,attachments,route:$('model-route').value});
+    const initial=await api('runs',{...input,route:$('model-route').value});
+    if(currentView!==origin||location.hash!==fragment)return;
+    foregroundBuild=initial.id;
     history.pushState(null,'','#run/'+initial.id);
     await view('session',initial.id,initial);
+  }finally{submitting=false;$('start').disabled=false;}
+}
+$('request').onsubmit=async event=>{
+  event.preventDefault();
+  showError();
+  try{
+    await buildApp({brief:$('brief').value,mode:$('mode').value,buildType:$('build-type').value,repository:$('repository').value,attachments});
   }catch(error){showError(error.message);}
-  finally{$('start').disabled=false;}
 };
 $('cancel').onclick=async()=>{
   $('cancel').disabled=true;
@@ -716,24 +734,8 @@ function openSourceControl(id,activate=true){
   sourceControlPanel.open(id);
 }
 const openRepositoryClone=()=>openCloneDialog({openProject:id=>navigate('edit/project/'+id)});
-$('clone-dashboard').onclick=openRepositoryClone;
 $('clone-explorer').onclick=openRepositoryClone;
-$('new-project').onclick=()=>{
-  const modal=node('dialog',undefined,'git-dialog');
-  modal.setAttribute('aria-label','New Project');
-  const actions=node('div',undefined,'git-actions');
-  for(const [label,action,style] of [
-    ['Clone GitHub Repository',openRepositoryClone,'primary'],
-    ['Build an application',()=>{navigate('studio');$('brief').focus();},'subtle'],
-    ['Cancel',()=>{},'subtle']
-  ]){
-    const control=node('button',label,style);
-    control.type='button';control.onclick=()=>{modal.close();action();};actions.append(control);
-  }
-  modal.append(node('h2','New Project'),actions);
-  modal.onclose=()=>modal.remove();
-  document.body.append(modal);modal.showModal();
-};
+$('new-project').onclick=()=>navigate('studio');
 
 let projectListMode='active';
 const lifecycleChannel=new BroadcastChannel('agentic-studio-project-lifecycle');
@@ -841,7 +843,7 @@ async function loadEditableProjects(navigation,cached){
     area.replaceChildren(node('h3','Editable projects'),controls,rows);
   }catch(error){if(currentView===navigation)area.replaceChildren(node('p',error.message,'danger-text'));}
 }
-const applicationEditor=mountApplicationEditor({storage,
+const applicationEditor=mountApplicationEditor({storage,activatePanel:name=>workspace.activate(name,{focus:false}),
   openProject:(type,id)=>navigate('edit/'+type+'/'+id),
   openSourceControl:id=>openSourceControl(id),openSettings:()=>navigate('settings'),
   openPullRequests:id=>navigate('settings/github/pulls/'+id),openImport:()=>navigate('settings/github/import'),

@@ -15,7 +15,7 @@
   <a class="studio-skip" href="#studio-main">Skip to workspace</a>
   <button type="button" class="studio-navigation-shade" id="navigation-shade" tabindex="-1" aria-label="Close navigation" hidden></button>
   <aside class="sidebar" id="app-sidebar">
-    <a class="brand" href="/" aria-label="Agentic Studio home"><span class="brand-mark" data-icon="layers"></span><span>Agentic<span class="brand-accent"> Studio</span></span></a>
+    <a class="brand" href="#home" aria-label="Agentic Studio home"><span class="brand-mark" data-icon="layers"></span><span>Agentic<span class="brand-accent"> Studio</span></span></a>
     <button type="button" class="sidebar-toggle subtle" id="sidebar-toggle" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="sidebar-nav"><span id="sidebar-toggle-icon" data-icon="panel-close"></span></button>
     <nav id="sidebar-nav" aria-label="Workspace">
       <button type="button" class="nav selected" data-view="home" aria-current="page"><span data-icon="home"></span><span class="nav-label">Home</span></button>
@@ -64,13 +64,13 @@
     <main id="studio-main" tabindex="-1">
       <section id="home" class="view"><div id="dashboard-root"><p class="studio-muted" role="status">Connecting to the local runtime…</p></div></section>
       <section id="studio" class="view" hidden>
-        <div class="intro"><div class="eyebrow"><span data-icon="spark"></span> BUILD WORKSPACE</div><h1>Create application</h1><p>Generate a runnable web app from a product brief.</p><div class="settings-actions"><button type="button" class="primary" id="clone-dashboard">Clone GitHub Repository</button></div></div>
+        <div class="intro"><div class="eyebrow"><span data-icon="spark"></span> BUILD WORKSPACE</div><h1>Build an app</h1><p>Generate a runnable web app from a product brief.</p></div>
         <div class="studio-grid ide-grid" id="ide-grid">
           <div class="left-column ide-main">
             <section class="panel pipeline" id="execution-pipeline" aria-labelledby="pipeline-title" tabindex="-1">
               <div class="panel-heading"><span class="square violet" data-icon="flow"></span><div><h2 id="pipeline-title">Execution pipeline</h2><p id="pipeline-caption">Follow the engineering stages of your run.</p></div><span class="badge" id="run-status">Ready</span></div>
               <p id="run-feedback" class="run-feedback error" role="status" hidden></p>
-              <ol id="stages" class="stages"></ol>
+              <details open class="build-progress"><summary>Stage details</summary><ol id="stages" class="stages"></ol></details>
             </section>
             <section class="panel workspace-document" id="workspace-code">
               <div class="panel-heading"><span class="square blue" data-icon="code"></span><div><h2>Generated source</h2><p id="editor-caption">Open a run to inspect its source.</p></div></div>
@@ -88,7 +88,7 @@
           <div id="workspace-divider"></div>
           <div class="right-column ide-side">
             <section class="panel composer" id="workspace-assistant" aria-labelledby="request-title">
-              <div class="panel-heading"><span class="square blue" data-icon="terminal"></span><div><h2 id="request-title">AI Assistant</h2><p>Describe what you want to ship.</p></div><button type="button" class="subtle example" id="example"><span data-icon="spark"></span> Use example</button></div>
+              <div class="panel-heading"><span class="square blue" data-icon="terminal"></span><div><h2 id="request-title">Build brief</h2><p>Describe what you want to ship.</p></div><button type="button" class="subtle example" id="example"><span data-icon="spark"></span> Use example</button></div>
               <form id="request">
                 <div class="build-type"><label for="build-type">Build type</label><select id="build-type"><option value="full-stack">Full-stack app</option><option value="prototype">Static prototype</option></select></div>
                 <label class="sr-only" for="brief">Product brief</label><textarea id="brief" required maxlength="12000" placeholder="Build a project tracker for a small design team…"></textarea>
@@ -98,12 +98,12 @@
                 <details class="build-options"><summary>Attachments &amp; quality</summary><div class="input-bar"><div class="sources"><button type="button" class="subtle" id="upload"><span data-icon="clip"></span> Files</button><button type="button" class="subtle" id="image"><span data-icon="image"></span> Screenshot</button><button type="button" class="subtle" id="repo" aria-expanded="false"><span data-icon="git"></span> Repository</button></div><label class="sr-only" for="mode">Quality mode</label><select id="mode"><option value="professional">Professional</option><option value="fast">Fast</option><option value="premium">Premium</option><option value="plan">Planning only</option></select></div></details>
                 <input type="file" id="files" multiple hidden accept=".txt,.md,.json,.csv,.tsv,.html,.css,.js,.ts,.jsx,.tsx,.py,.sql,.yaml,.yml,.png,.jpeg,.jpg,.webp">
                 <input type="file" id="screenshots" multiple hidden accept="image/png,image/jpeg,image/webp">
-                <div class="composer-footer"><label class="run-model" for="model-route"><span data-icon="cpu"></span><span class="sr-only">Generation model</span><select id="model-route"><option value="local">Built-in generator</option></select></label><button class="primary" type="submit" id="start"><span data-icon="play"></span> Start run</button><button class="subtle" type="button" id="cancel" hidden>Cancel run</button></div>
+                <div class="composer-footer"><label class="run-model" for="model-route"><span data-icon="cpu"></span><span class="sr-only">Generation model</span><select id="model-route"><option value="local">Built-in generator</option></select></label><button class="primary" type="submit" id="start"><span data-icon="play"></span> Build an app</button><button class="subtle" type="button" id="cancel" hidden>Cancel run</button></div>
                 <p id="form-error" class="error" role="alert" hidden></p>
               </form>
             </section>
             <section class="panel telemetry"><div class="panel-heading"><span class="square green" data-icon="activity"></span><div><h2>Run overview</h2><p id="run-id">No active run</p></div><button type="button" class="subtle run-link" id="copy-run" hidden><span data-icon="link"></span> Copy link</button></div><dl class="metrics"><div><dt>Stages completed</dt><dd id="metric-stages">0 <small>/ 7</small></dd></div><div><dt>Model tokens</dt><dd id="metric-tokens">0</dd></div><div><dt>Quality mode</dt><dd id="metric-mode">Professional</dd></div><div><dt>Runtime</dt><dd id="metric-runtime">Node.js + SQLite</dd></div></dl></section>
-            <section class="panel delivery"><div class="panel-heading"><span class="square amber" data-icon="box"></span><div><h2>Deliverables</h2><p id="delivery-state">Available after validation</p></div></div><div class="delivery-actions"><button type="button" id="preview" disabled><span data-icon="eye"></span>Live preview</button><button type="button" id="edit-application" disabled><span data-icon="code"></span>Edit Application</button><button type="button" id="source" disabled><span data-icon="code"></span>Source code</button><button type="button" id="archive" disabled><span data-icon="download"></span>Download ZIP</button><button type="button" id="open-source-control"><span data-icon="git"></span> Source Control</button><button type="button" id="release" disabled><span data-icon="git"></span>GitHub &amp; deploy</button></div></section>
+            <section class="panel delivery"><div class="panel-heading"><span class="square amber" data-icon="box"></span><div><h2>Deliverables</h2><p id="delivery-state">Available after validation</p></div></div><div class="delivery-actions"><button type="button" id="preview" disabled><span data-icon="eye"></span>Live preview</button><button type="button" id="edit-application" disabled><span data-icon="code"></span>Edit with AI</button><button type="button" id="source" disabled><span data-icon="code"></span>Source code</button><button type="button" id="archive" disabled><span data-icon="download"></span>Download ZIP</button><button type="button" id="open-source-control"><span data-icon="git"></span> Source Control</button><button type="button" id="release" disabled><span data-icon="git"></span>GitHub &amp; deploy</button></div></section>
           </div>
             <section class="panel activity" id="workspace-terminal"><div class="panel-heading"><span class="square blue" data-icon="list"></span><div><h2>Activity log</h2><p>Events from the current run</p></div></div><div id="events" class="events" role="log" aria-live="polite"><div class="empty-log"><span data-icon="terminal"></span><p>Run events will appear here.</p></div></div></section>
         </div>
@@ -113,7 +113,7 @@
         <section class="panel" id="workspace-explorer">
           <div class="panel-heading"><span class="square blue" data-icon="folder"></span><h2>Project Explorer</h2></div>
           <div class="collection" id="workspace-explorer-body">
-          <div class="settings-actions"><button type="button" class="primary" id="clone-explorer">Clone GitHub Repository</button><button type="button" class="subtle" id="new-project">New Project</button></div>
+          <div class="settings-actions"><button type="button" class="primary" id="clone-explorer">Clone GitHub Repository</button><button type="button" class="subtle" id="new-project">Build an app</button></div>
           <div class="history-filters">
             <label>Search runs<input type="search" id="history-query" placeholder="Title or run ID"></label>
             <label>Status<select id="history-status"><option value="">All statuses</option></select></label>
@@ -124,7 +124,7 @@
         </section>
       </section>
       <section id="application" class="view" hidden>
-        <div class="intro"><h1 id="application-title">Edit Application</h1><p id="application-meta"></p></div>
+        <div class="intro"><h1 id="application-title">Edit with AI</h1><p id="application-meta"></p></div>
         <div id="application-toolbar" class="application-toolbar"></div>
         <p id="application-status" class="config-live" role="status"></p>
         <div class="application-grid">

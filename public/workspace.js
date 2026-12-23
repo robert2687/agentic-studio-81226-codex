@@ -76,7 +76,7 @@ export function mountWorkspace({storage,onOpenSettings,onOpenProjects}){
     sidebarWidth=layout.sidebar;
     assistantShare=layout.assistant;
     geometry=Object.fromEntries(Object.entries(definitions).map(([name,value],index)=>[name,{
-      mode:layout[name] && typeof layout[name]==='string'?layout[name]:'docked',
+      mode:layout[name] && typeof layout[name]==='string'?layout[name]:['application-inspector','application-diagnostics'].includes(name)?'minimized':'docked',
       previous:'docked',returnMode:'docked',collapsed:name==='navigation' && preset==='focus',
       width:value.width,height:value.height,x:100+index*24,y:70+index*24,
       dockWidth:null,dockHeight:name==='terminal'?layout.terminal:null

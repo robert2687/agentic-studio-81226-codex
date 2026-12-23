@@ -1,3 +1,4 @@
+import { zipFiles } from '../engine.mjs';
 import {randomUUID} from 'node:crypto';
 import {copilotTools} from './copilot.mjs';
 import { sanitize } from '../quality/diagnostics.mjs';
@@ -44,6 +45,13 @@ export function editorRoutes(service,{authorized,send,readBody,memory,quality,or
       if(type!=='projects')return reply(404,{error:'Application editor endpoint not found.'});
       if(method==='GET'){
         const conversation=searchParams.get('conversation')??'main';
+        if(action==='export'){
+          const {contents,skipped}=await editor.capture(id);
+          if(skipped.length||!contents.size)throw Error('Could not export all editable files.');
+          return send(response,200,zipFiles(Object.fromEntries(contents)),'application/zip',{
+            'Content-Disposition':'attachment; filename="project-source.zip"','Cache-Control':'no-store'
+          });
+        }
         if(action==='approvals'){
           await editor.describe(id);
           return reply(200,editor.approvals.list(id,jobs.thread(id,conversation)));

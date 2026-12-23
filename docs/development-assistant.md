@@ -2,7 +2,7 @@
 
 <!-- cspell:words Ollama qwen -->
 
-Open a working project in the application editor and expand **Studio Copilot · AI Assistant**. Choose a model, inspect the files in **Share files** and authorize the context for each request. Command+Enter or Ctrl+Enter sends the message. **Expand chat** opens the resizable panel. **History** offers conversation search, resume, rename, delete and execution details.
+Open a working project in the application editor and expand **Edit with AI**. Choose a model, inspect the files in **Share files** and authorize the context for each request. Command+Enter or Ctrl+Enter sends the message. **Expand chat** opens the resizable panel. **History** offers conversation search, resume, rename, delete and execution details.
 
 ## What the modes do
 
@@ -32,6 +32,7 @@ The following authenticated paths are relative to `/api/editor/projects/{project
 
 | Method and path | Behavior |
 | --- | --- |
+| GET export | Download the saved editable text files as a ZIP within snapshot limits |
 | GET tools | Tool IDs, input fields, required output field and type, minimum mode, timeout and risk |
 | POST tool | Execute one registered tool with a fresh UUID in `execution`, a `conversation`, `mode`, `tool`, `args` and explicit `confirm` for sharing, writing and running code |
 | GET approvals | List reviews for the selected conversation |

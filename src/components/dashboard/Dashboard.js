@@ -4,7 +4,7 @@ import { openProjectRoute, projectDetails, updateProject } from '../../features/
 import { githubUrl } from '../../features/github/repositories.js';
 import { agentDirectory, agentStatus } from '../../features/agents/agents.js';
 import { count, cost } from '../../features/models/usage.js';
-import { healthStatus, testReportRoute } from '../../features/diagnostics/health.js';
+import { healthStatus } from '../../features/diagnostics/health.js';
 
 function widget(title,destination){
   const card=element('section',undefined,'studio-widget');
@@ -22,26 +22,61 @@ const pill=(text,tone='')=>{
 };
 const tone=status=>['PASSED','COMPLETED','READY'].includes(status)?'good':
   ['FAILED','CANCELLED'].includes(status)?'bad':['WARNING','RUNNING','QUEUED','WAITING_APPROVAL'].includes(status)?'warn':'';
-export function mountDashboard(root,{run,clone,icons}){
+export function mountDashboard(root,{run,build,icons,storage,modelName}){
   let pending,selection,details,days=7,showArchived=false,page=0,state,generation=0;
-  const hero=element('section',undefined,'studio-hero');
-  const brand=element('div',undefined,'studio-hero-label');brand.append(glyph('spark'),element('span','AGENTIC STUDIO'));
-  hero.append(brand,element('h1','Build, edit and deploy with AI agents'),
-    element('p','Generate applications, evolve existing projects, and ship faster with specialized AI agents.'));
+  const hero=element('div',undefined,'workflow-cards');
+  const create=element('form',undefined,'studio-hero workflow-card');
+  const brief=element('textarea');
+  brief.placeholder='What would you like to build?';
+  brief.setAttribute('aria-label',brief.placeholder);
+  brief.required=true;brief.minLength=8;brief.maxLength=12000;brief.rows=3;
+  brief.value=storage.read('studio-quick-brief')??'';
+  brief.oninput=()=>storage.write('studio-quick-brief',brief.value);
+  const submit=element('button','Build an app','primary');
+  submit.type='submit';
   const actions=element('div',undefined,'studio-actions');
-  actions.append(link('Create application','studio','primary'),link('Open project','history','studio-control'),
-    button('Clone GitHub Repository',clone),link('Import project','settings/github/import','studio-control'),link('Templates','workflows/templates','studio-control'),
-    link('Run tests','quality','studio-control'),link('Deploy','workflows/deployment','studio-control'));
-  hero.append(actions);
-  const projects=widget('Recent Projects',['Project Explorer','history']),
+  const enhance=button('Enhance prompt',()=>{
+    const guidance='Use a responsive layout, accessible controls, clear empty states and helpful validation messages.';
+    const next=brief.value.trim()+'\n\n'+guidance;
+    if(!brief.value.trim()||brief.value.includes(guidance)||next.length>brief.maxLength){
+      feedback.textContent='Enter an idea with room for additional guidance.';
+    }else{
+      brief.value=next;brief.oninput();feedback.textContent='Review the added design guidance before building.';
+    }
+    brief.focus();
+  });
+  actions.append(submit,enhance,link('Advanced build','studio','studio-link'));
+  const feedback=note('');feedback.setAttribute('role','status');
+  create.append(glyph('spark'),element('h2','Build an app'),element('p','Describe your idea and let AI build a new application.'),brief,actions,feedback);
+  create.onsubmit=async event=>{
+    event.preventDefault();
+    if(submit.disabled)return;
+    submit.disabled=true;feedback.textContent='Starting build…';
+    try{await build(brief.value);}
+    catch(error){feedback.textContent=error.message;}
+    finally{submit.disabled=false;}
+  };
+  const edit=element('section',undefined,'studio-widget workflow-card');
+  const open=element('div',undefined,'studio-actions');
+  open.append(link('Open Project','history','primary'),link('Import Project','settings/github/import','studio-control'));
+  const empty=note('Open or import a project to start editing.');
+  edit.append(glyph('code'),element('h2','Edit with AI'),element('p','Open an existing project and improve it with AI.'),empty,open);
+  hero.append(create,edit);
+  const search=element('input',undefined,'studio-search-input');
+  search.type='search';search.placeholder='Search projects';search.setAttribute('aria-label',search.placeholder);
+  search.oninput=()=>{page=0;if(state)renderProjects();};
+  const projects=widget('Recent Projects'),
     agents=widget('Active Agents',['Manage agents',agentDirectory]),health=widget('Project Health',['Open reports','command']),
     usage=widget('AI Usage & Cost',['Usage details','settings/usage']),activity=widget('Recent Activity',['Command Center','command']),
     architecture=widget('Project Architecture',['Technical Studio','technical']);
   const layout=element('div',undefined,'studio-dashboard-grid');
-  for(const item of [projects,agents,health,usage,activity,architecture])layout.append(item.card);
+  for(const item of [agents,health,usage,activity,architecture])layout.append(item.card);
   for(const item of [agents,usage,architecture])item.card.classList.add('advanced-widget');
   const message=note('');message.setAttribute('role','status');
-  root.replaceChildren(hero,message,layout);
+  projects.heading.replaceChildren(element('h2','Recent Projects'),search);
+  const insights=element('details',undefined,'workspace-insights');
+  insights.append(element('summary','Workspace insights'),layout);
+  root.replaceChildren(element('h1','Agentic Studio','sr-only'),hero,message,projects.card,insights);
   icons(root);
   async function changeProject(project,action,name){
     const changed=await updateProject(project.id,{action,name,confirm:action==='trash'});
@@ -64,7 +99,9 @@ export function mountDashboard(root,{run,clone,icons}){
     }
   }
   function renderProjects(){
-    const items=showArchived?[...(state.archived??[]),...(state.deleted??[])]:state.projects;
+    const query=search.value.trim().toLowerCase();
+    const matches=name=>name.toLowerCase().includes(query);
+    const items=(showArchived?[...(state.archived??[]),...(state.deleted??[])]:state.projects).filter(item=>matches(item.name));
     const toolbar=element('div',undefined,'studio-actions');
     const toggle=button(showArchived?'Recent projects':'Archived & deleted',()=>{
       showArchived=!showArchived;page=0;renderProjects();
@@ -72,8 +109,8 @@ export function mountDashboard(root,{run,clone,icons}){
     toolbar.append(toggle);
     projects.body.replaceChildren(toolbar);
     if(!items.length){
-      const releases=showArchived?[]:state.builds.filter(build=>build.status==='completed').slice(0,5);
-      if(!releases.length){projects.body.append(note(showArchived?'No archived or deleted projects.':'No editable projects yet. Create an app or clone a repository.'));return;}
+      const releases=showArchived?[]:state.builds.filter(build=>build.status==='completed'&&matches(build.title)).slice(0,5);
+      if(!releases.length){projects.body.append(note(query?'No matching projects.':showArchived?'No archived or deleted projects.':'No editable projects yet. Create an app or clone a repository.'));return;}
       projects.body.append(note('Open a released build to create an editable working copy.'));
       for(const run of releases)projects.body.append(link(run.title,'edit/run/'+run.id,'studio-line studio-link'));
       return;
@@ -87,10 +124,10 @@ export function mountDashboard(root,{run,clone,icons}){
       if(project.id===selection)infoTop.append(pill('Selected'));
       const expanded=details?.id===project.id?details:null;
       const metadata=[project.deletedAt?'Trash':project.archivedAt?'Archived':project.repository?'GitHub repository':project.run?'Generated application':'Local project',
-        expanded?.branch??project.branch,expanded?.stack?.join(', '),expanded?.status,expanded?.updatedAt?formatDate(expanded.updatedAt):null].filter(Boolean).join(' · ');
+        expanded?.branch??project.branch,expanded?.stack?.join(', '),expanded?.status,(expanded?.updatedAt||project.updatedAt)?formatDate(expanded?.updatedAt||project.updatedAt):null].filter(Boolean).join(' · ');
       info.append(infoTop,element('small',metadata,'studio-muted'));
       item.append(info);
-      if(!project.archivedAt&&!project.deletedAt)item.append(button('Inspect',()=>choose(project.id)));
+      if(!project.archivedAt&&!project.deletedAt)item.append(button('Inspect',()=>{insights.open=true;choose(project.id);insights.scrollIntoView({block:'nearest'});}));
       const menu=element('details',undefined,'studio-project-menu');menu.append(element('summary','Actions'));
       const choices=element('div');
       for(const [label,action] of project.deletedAt||project.archivedAt?[['Restore','restore']]:
@@ -185,12 +222,16 @@ export function mountDashboard(root,{run,clone,icons}){
       const data=await withLocalSession('studio/dashboard?'+new URLSearchParams({days}),{signal:pending.signal});
       if(current!==generation)return;
       state=data;message.textContent='';render();
-      if(refreshSelection)await choose(state.projects.find(project=>project.id===selection)?.id??state.projects[0]?.id);
+      if(refreshSelection&&!insights.open){selection=undefined;details=null;}
+      if(refreshSelection&&insights.open)await choose(state.projects.find(project=>project.id===selection)?.id??state.projects[0]?.id);
     }catch(error){
       if(current!==generation)return;
       message.textContent=error.status===401?'Open Settings to unlock your workspace.':error.message;
       message.append(error.status===401?link('Open Settings','settings','studio-link'):button('Retry',()=>load()));
     }
   }
-  return {open:load,close(){generation++;pending?.abort();detailController?.abort();}};
+  insights.ontoggle=()=>{
+    if(insights.open&&state&&!selection)choose(state.projects[0]?.id);
+  };
+  return {open(){feedback.textContent='Static prototype · '+modelName();return load();},close(){generation++;pending?.abort();detailController?.abort();}};
 }

@@ -10,7 +10,7 @@ const sections={
   agents:['Agent Configuration','Manage role instructions and limits'],
   routing:['Model Routing','Choose primary and fallback models'],
   integrations:['GitHub Integration','Manage repositories and delivery workflows'],
-  workspace:['Workspace & Windows','Customize panels and layouts'],
+  workspace:['Editor & Workspace','Customize panels and layouts'],
   appearance:['Appearance','Personalize the interface, editor, and preview'],
   runtime:['Execution Runtime','Manage local and remote model endpoints'],
   usage:['Usage & Billing','Review requests and estimated spend'],
@@ -732,19 +732,16 @@ export function mountSettings(root,onChanged,workspace,integration={}){
   const panels={overview:general,notifications:()=>integration.notificationPreferencesPanel?[integration.notificationPreferencesPanel()]:[],providers,models,agents,routing,security,usage,runtime,integrations,workspace:workspacePanel,appearance:appearancePanel,automation,backup,diagnostics};
   function render(){
     if(!panels[section])section='overview';
-    const categories={
-      General:['overview','appearance','workspace','notifications'],
-      'AI and models':['providers','models','routing','usage'],
-      Agents:['agents','automation'],Integrations:['integrations'],
-      Development:['runtime'],Advanced:['security','backup','diagnostics']
-    };
-    nav.replaceChildren(...Object.entries(categories).flatMap(([group,keys])=>[
-      node('strong',group,'settings-group'),...keys.map(key=>{
-      const [title]=sections[key];
-      const item=button(title,()=>openSection(key),'config-nav-item');
-      if(section===key) item.setAttribute('aria-current','page');
+    const destination=key=>{
+      const item=button(sections[key][0],()=>openSection(key),'config-nav-item');
+      if(section===key)item.setAttribute('aria-current','page');
       return item;
-    })]));
+    };
+    const advanced=node('details',undefined,'settings-advanced');
+    const extra=['routing','usage','runtime','integrations','automation','notifications','security','backup','diagnostics'];
+    advanced.open=extra.includes(section);
+    advanced.append(node('summary','Advanced'),...extra.map(destination));
+    nav.replaceChildren(...['overview','providers','models','agents','workspace','appearance'].map(destination),advanced);
     const heading=node('div',undefined,'config-heading');
     const [title,subtitle]=sections[section];
     heading.append(node('h2',title),node('p',subtitle));

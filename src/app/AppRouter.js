@@ -1,5 +1,5 @@
 export const routeNames={
-  home:'Home',studio:'Create Application',history:'Projects',application:'Edit Application',session:'Active Session',
+  home:'Home',studio:'Build an app',history:'Projects',application:'Edit with AI',session:'Active Session',
   orchestration:'Agent Orchestration',workflows:'Workflows',technical:'Technical Studio',quality:'Testing & Debugging',
   command:'Command Center',library:'Prompt Library',settings:'Settings'
 };
