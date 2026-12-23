@@ -32,6 +32,8 @@ The following authenticated paths are relative to `/api/editor/projects/{project
 | --- | --- |
 | GET tools | Tool IDs, input fields, required output field and type, minimum mode, timeout and risk |
 | POST tool | Execute one registered tool with a fresh UUID in `execution`, a `conversation`, `mode`, `tool`, `args` and explicit `confirm` for sharing, writing and running code |
+| GET approvals | List reviews for the selected conversation |
+| POST approvals | Prepare an operation for review or reject it with its ID in `reject`. After review, submit matching arguments and the ID in `approval` to POST tool. Code patches use their own proposal ID. |
 | GET threads | List conversations with optional `query` |
 | POST threads | Use `operation` of `new`, `rename` or `delete`, plus `id` and `title` where applicable |
 | GET conversation | Last 40 messages for `conversation`, defaulting to `main` |
@@ -45,7 +47,7 @@ The existing editor and QA routes remain available. GET `/api/health` checks the
 
 ## Migration and local operation
 
-Stop Studio and back up the data directory before upgrading. Keep the existing credential key. On startup the transactional migration of `github.sqlite` to version 3 preserves legacy messages in `main`, adds conversation and execution references, creates thread, job and event tables and indexes, and leaves other stores separate. To roll back, restore the matching pre-upgrade backup and application together. Proposals expire after 30 minutes or restart. Restart marks interrupted assistant work failed. Check the working tree before retrying.
+Stop Studio and back up the data directory before upgrading. Keep the existing credential key. On startup the transactional migration of `github.sqlite` to version 4 keeps version 3 conversations and jobs and adds durable approvals, audit triggers and delegation links. To roll back, restore the matching pre-upgrade backup and application together. Pending proposals survive restart until expiry. Restart marks interrupted assistant work failed. Check the working tree before retrying.
 
 Use Node.js 22.15 or newer with Git. Run `npm ci` and `npm start` and visit `http://127.0.0.1:4173`. Leave `STUDIO_WORKER_SOCKET` unset for the existing local Docker runner. For the tested local model, run Ollama on loopback with `qwen2.5-coder:0.5b`. Select it under Settings with streaming, JSON and sampling capabilities. The small model has limited context and can generate unusable proposals.
 
@@ -79,4 +81,4 @@ Keep the worker running. Use `docker compose down` before stopping it. Docker De
 - `node scripts/check-assistant.mjs <fixture-directory>` expects a standalone Vite manifest and registry-pinned npm lock. With the worker socket set, it reproduced a missing import, built a corrected index page, and distinguished one failing and one passing Node test.
 - The API image built and passed an isolated startup check. The complete Compose stack, browser interaction and external cloud providers were not verified together.
 
-This is a single-owner Studio installation. Authenticated local sessions share projects. It does not isolate independent tenants. The preview serves saved HTML and built assets. It does not launch arbitrary framework development servers. Visual mapping is limited to supported HTML elements. Agent delegation is bounded to planning and coding. The pull request outline is a draft. The assistant does not publish, merge or delete branches. Timeouts use cooperative cancellation and existing service limits. Snapshot limits are 150 files, 3 MB and 20 snapshots per project. Syntax validation and a preview build alone cannot establish production readiness.
+This is a single-owner Studio installation. Authenticated local sessions share projects. It does not isolate independent tenants. The preview serves saved HTML and built assets. It does not launch arbitrary framework development servers. Visual mapping is limited to supported HTML elements. Delegation runs one scheduler step. Model agents need a library project assignment. The pull request outline is a draft. The assistant does not publish, merge or delete branches. Timeouts use cooperative cancellation and existing service limits. Snapshot limits are 150 files, 3 MB and 20 snapshots per project. Syntax validation and a preview build alone cannot establish production readiness.

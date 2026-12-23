@@ -10,7 +10,7 @@ import { withDiff } from '../editor/routes.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'studio-live-'));
 const settings = createSettings(join(dir, 'settings.sqlite'));
-const repo = await createSourceControl({ dir, settings });
+let repo = await createSourceControl({ dir, settings });
 try {
   const provider = settings.providerSave(null, {
     name: 'Local Ollama',
@@ -20,7 +20,7 @@ try {
   });
   const model = settings.modelSave(null, {
     name: 'Local Qwen',
-    identifier: 'qwen2.5-coder:0.5b',
+    identifier: process.argv[2] ?? 'qwen2.5-coder:0.5b',
     provider,
     type: 'code',
     context: 4096,
@@ -29,7 +29,7 @@ try {
     parameters: { streaming: true, temperature: 0, retries: 0 },
   });
   const { id } = await repo.createStarter('Fixture', { 'app.js': 'export const displayName = "Cedar87";' });
-  const registry = copilotTools(repo, { withDiff });
+  let registry = copilotTools(repo, { withDiff });
   const execute = (mode, instruction) =>
     registry.execute(id, {
       tool: mode === 'ask' ? 'assistant.ask' : 'editor.propose_patch',
@@ -50,6 +50,11 @@ try {
   );
   assert.equal(proposal.changes[0]?.after, 'export const displayName = "Maple39";');
   assert.equal(await repo.readFile(id, 'app.js'), 'export const displayName = "Cedar87";');
+  repo.close();
+  repo = await createSourceControl({ dir, settings });
+  registry = copilotTools(repo, { withDiff });
+  assert.equal(repo.editor.assistant.jobs.lookup(id, proposal.execution).status, 'WAITING_APPROVAL');
+  assert.equal(repo.editor.approvals.list(id, 'main')[0].status, 'PENDING');
   const result = await registry.execute(id, {
     tool: 'editor.apply_patch',
     mode: 'edit',
@@ -58,7 +63,8 @@ try {
     confirm: true,
   });
   assert.equal(await repo.readFile(id, 'app.js'), 'export const displayName = "Maple39";');
-  console.log('Edit', result.report);
+  assert.equal(repo.editor.approvals.list(id, 'main')[0].status, 'EXECUTED');
+  console.log('Edit after reopening storage', result.report);
 } finally {
   repo.close();
   settings.close();

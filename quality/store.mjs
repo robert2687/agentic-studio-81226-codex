@@ -1,3 +1,4 @@
+import {sourceDigest} from '../editor/approvals.mjs';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { migrate } from '../platform/sqlite.mjs';
@@ -92,7 +93,7 @@ export function createQuality(filename,{sourceControl,runner,findRelease,runAuto
         const {logs,cases,...summary}=decode(row);return summary;
       }):[]};
   }
-  async function start(id,body){
+  async function start(id,body,approvedDigest){
     const meta=await project(id);
     if(body.confirm!==true)throw invalid('Explicitly approve running the selected tests.');
     if(pending.get().count>=8)throw conflict('The testing queue is full.');
@@ -107,7 +108,7 @@ export function createQuality(filename,{sourceControl,runner,findRelease,runAuto
       selected=[...new Set(body.tests??names)];
       if(!selected.length||selected.length>150)throw invalid('Select between one and 150 discovered test files.');
     }
-    const run=save({id:randomUUID(),project:id,conversation:sourceControl.editor.assistant?.jobs?.current()?.conversation,assistantJob:sourceControl.editor.assistant?.jobs?.current()?.id,release:releaseMode?release:null,mode:releaseMode?'release':'project',status:'QUEUED',
+    const run=save({id:randomUUID(),project:id,approvedDigest,conversation:sourceControl.editor.assistant?.jobs?.current()?.conversation,assistantJob:sourceControl.editor.assistant?.jobs?.current()?.id,release:releaseMode?release:null,mode:releaseMode?'release':'project',status:'QUEUED',
       tests:selected,coverageRequested:body.coverage===true,created:timestamp(),summary:null,coverage:null,cases:[],logs:[]});
     schedule();
     return run;
@@ -142,6 +143,7 @@ export function createQuality(filename,{sourceControl,runner,findRelease,runAuto
           if(!status.available){if(!stopped)save({...run,status:'BLOCKED',finished:timestamp(),error:sanitize(status.reason)});return;}
         }
         const snapshot=await sourceControl.captureTestSource(run.project,name=>!excludedInput.test(name));
+        if(run.approvedDigest&&sourceDigest(snapshot.files)!==run.approvedDigest)throw Error('Test source changed since approval.');
         if(run.tests.some(path=>!snapshot.files.has(path)))throw Error('A selected test file could not be copied. Refresh test discovery.');
         const tested=await runner.run({files:snapshot.files,tests:run.tests,coverage:run.coverageRequested,signal,containerId:run.id});
         result={...tested,skippedFiles:snapshot.skipped};

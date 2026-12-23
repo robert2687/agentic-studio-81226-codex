@@ -1,7 +1,10 @@
+import { previewController } from './preview-controller.mjs';
+import { delegationTools } from './delegation.mjs';
+import { excludedInput } from '../quality/discovery.mjs';
+import { sourceDigest, fingerprint } from './approvals.mjs';
 import { sanitize } from '../quality/diagnostics.mjs';
 import { sharedText } from '../orchestration/tools.mjs';
 import { requireEditable } from './validation.mjs';
-import { randomUUID } from 'node:crypto';
 
 const modes = ['ask', 'edit', 'agent'];
 const validators = {
@@ -26,13 +29,21 @@ function check(schema, args) {
     if (!validators[rule.replace('?', '')](args[key])) throw Error('Invalid argument: ' + key);
   }
 }
-export function copilotTools(service, { vite, memory, quality, withDiff }) {
+export function copilotTools(service, { vite, memory, quality, orchestration, withDiff }) {
   const { editor } = service,
     { jobs } = editor.assistant,
     tools = new Map(),
-    previews = new Map();
+    previews = previewController(editor);
   function add(id, input, output, permission, handler, timeout = 30000, risk = 'read') {
-    const outputType = ['files', 'dependencies', 'messages', 'matches', 'changes', 'changed'].includes(output)
+    const outputType = [
+      'agents',
+      'files',
+      'dependencies',
+      'messages',
+      'matches',
+      'changes',
+      'changed',
+    ].includes(output)
       ? 'array'
       : output === 'draft'
         ? 'object'
@@ -41,6 +52,10 @@ export function copilotTools(service, { vite, memory, quality, withDiff }) {
           : 'string';
     tools.set(id, {
       id,
+      description: id.replaceAll('_', ' ').replace('.', ' · ') + ' for the active working project',
+      auditPolicy: 'Record execution ID, project, operation, status, timestamps and redacted result summary.',
+      requiresReview:
+        ['execute', 'delegate', 'restore'].includes(risk) || (id.startsWith('git.') && risk === 'write'),
       input,
       output: { key: output, type: outputType },
       permission,
@@ -223,16 +238,20 @@ export function copilotTools(service, { vite, memory, quality, withDiff }) {
     {},
     'url',
     'agent',
-    async (id, a, signal) => {
+    async (id, a, signal, mode, binding) => {
       try {
-        const result = await vite.build(id, signal);
-        editor.assistant.record(id, 'build', 'Vite preview produced index.html. Tests not run.');
+        const result = await vite.build(id, signal, binding.digest);
+        editor.assistant.record(
+          id,
+          'build',
+          ['Vite preview produced index.html. Tests not run.', ...(result.logs ?? [])].join('\n'),
+        );
         return result;
       } catch (error) {
         editor.assistant.record(
           id,
           'build',
-          signal.aborted ? 'Build stopped.' : 'Build failed: ' + sanitize(error.message),
+          signal.aborted ? 'Build stopped.' : 'Build failed: ' + sanitize(error.message, 4000),
         );
         throw error;
       }
@@ -259,7 +278,7 @@ export function copilotTools(service, { vite, memory, quality, withDiff }) {
     { tests: 'paths' },
     'id',
     'agent',
-    (id, a) => quality().start(id, { ...a, confirm: true }),
+    (id, a, signal, mode, binding) => quality().start(id, { ...a, confirm: true }, binding.digest),
     30000,
     'execute',
   );
@@ -271,46 +290,186 @@ export function copilotTools(service, { vite, memory, quality, withDiff }) {
     });
   }
   for (const action of ['start', 'restart', 'stop', 'get_status']) {
-    add('preview.' + action, {}, 'status', action === 'get_status' ? 'ask' : 'agent', async (id) => {
-      if (action === 'stop' || previews.get(id)?.expires < Date.now()) previews.delete(id);
-      if (['start', 'restart'].includes(action)) {
-        const { entry } = await editor.describe(id);
-        if (!entry) throw Error('No HTML entry.');
-        await editor.preview(id, entry, false);
-        previews.set(id, { entry, token: randomUUID(), expires: Date.now() + 1800000 });
+    add(
+      'preview.' + action,
+      {},
+      'status',
+      action === 'get_status' ? 'ask' : 'agent',
+      async (id) => {
+        try {
+          return await previews.action(id, action);
+        } catch (error) {
+          editor.assistant.record(id, 'preview', error.message);
+          throw error;
+        }
+      },
+      30000,
+      action === 'get_status' ? 'read' : 'control',
+    );
+  }
+  delegationTools(add, orchestration, jobs);
+  add(
+    'editor.restore_snapshot',
+    { id: 'text' },
+    'changed',
+    'edit',
+    async (id, args, signal, mode, binding) => {
+      const changes = await editor.snapshotChanges(id, args.id);
+      if (fingerprint(changes) !== binding.digest)
+        throw Error('Snapshot comparison changed. Review it again.');
+      return editor.restore(id, { id: args.id, changes, confirm: true, recovery: true });
+    },
+    60000,
+    'restore',
+  );
+  const aliases = {
+    'project.search_files': 'project.search',
+    'editor.apply_approved_patch': 'editor.apply_patch',
+    'build.status': 'build.get_status',
+    'build.logs': 'build.get_logs',
+    'tests.results': 'tests.get_results',
+    'preview.status': 'preview.get_status',
+  };
+  for (const [id, target] of Object.entries(aliases))
+    tools.set(id, { ...tools.get(target), id, aliasOf: target });
+  function resolve(body) {
+    const item = tools.get(body.tool);
+    if (!item || modes.indexOf(body.mode) < modes.indexOf(item.permission))
+      throw Object.assign(Error('Tool unavailable in this mode.'), { status: 403 });
+    if (
+      Object.keys(body).some(
+        (key) => !['execution', 'conversation', 'mode', 'tool', 'args', 'confirm', 'approval'].includes(key),
+      )
+    )
+      throw Error('Unexpected request field.');
+    const args = body.args ?? {};
+    check(item.input, args);
+    return { item, args };
+  }
+  async function binding(project, body) {
+    const { item, args } = resolve(body);
+    if (!item.requiresReview) throw Error('This tool does not use a separate approval.');
+    if (typeof body.execution !== 'string' || !/^[a-f0-9-]{36}$/.test(body.execution))
+      throw Error('Invalid execution ID.');
+    const conversation = jobs.thread(project, body.conversation);
+    let digest,
+      changes,
+      resources = [project];
+    if (item.id === 'editor.restore_snapshot') {
+      changes = await editor.snapshotChanges(project, args.id);
+      digest = fingerprint(changes);
+      resources = changes.map((change) => change.path);
+    } else if (item.id === 'build.start' || item.id === 'tests.run') {
+      const snapshot =
+        item.id === 'build.start'
+          ? await vite.capture(project)
+          : await service.captureTestSource(project, (path) => !excludedInput.test(path));
+      digest = sourceDigest(snapshot.files);
+      resources =
+        item.id === 'build.start' ? ['package.json', 'package-lock.json', 'Vite build'] : args.tests;
+    } else if (item.id.startsWith('git.')) {
+      const status = await git(project);
+      const untracked = [];
+      if (args.paths) {
+        if (!args.paths.length) throw Error('Select at least one path.');
+        for (const path of args.paths) {
+          requireEditable(path);
+          const file = status.files.find((item) => item.path === path);
+          if (!file) throw Error('Select changed project files only.');
+          if (file.untracked) untracked.push(fingerprint(await editor.read(project, path)));
+        }
       }
-      return { status: previews.has(id) ? 'READY' : 'STOPPED', ...previews.get(id) };
-    });
+      digest = fingerprint([
+        status,
+        untracked,
+        await service.diff(project, { scope: 'staged' }),
+        await service.diff(project, { scope: 'unstaged' }),
+      ]);
+      resources = args.paths ?? [
+        status.branch,
+        ...status.files.filter((file) => file.staged).map((file) => file.path),
+      ];
+    } else if (item.id === 'agents.start_task') {
+      const definition = orchestration()
+        .overview()
+        .agents.find((agent) => agent.id === args.agent && agent.enabled);
+      if (
+        !definition ||
+        !definition.tools.includes(args.operation) ||
+        !['file', 'project', 'model'].includes(args.operation)
+      )
+        throw Error('Agent tool unavailable.');
+      digest = fingerprint([
+        definition,
+        args.operation === 'file' ? await editor.read(project, requireEditable(args.path)) : null,
+      ]);
+      resources = [definition.name, args.operation, args.path ?? project];
+    }
+    const details = { execution: body.execution, mode: body.mode, args, digest };
+    return { conversation, item, details, changes, resources };
+  }
+  async function prepare(project, body) {
+    await editor.describe(project);
+    if (body.reject) {
+      const conversation = jobs.thread(project, body.conversation);
+      editor.approvals.pending(project, body.reject, conversation, body.tool);
+      if (!tools.get(body.tool)?.requiresReview) throw Error('Reject the proposal in the editor.');
+      editor.approvals.transition(project, body.reject, 'REJECTED');
+      return { rejected: true };
+    }
+    if (
+      editor.approvals
+        .list(project, jobs.thread(project, body.conversation))
+        .filter((r) => r.created > Date.now() - 60000).length >= 50
+    )
+      throw Object.assign(Error('Too many approval requests.'), { status: 429 });
+    const { conversation, item, details, resources, changes } = await binding(project, body);
+    const approval = editor.approvals.create(project, conversation, item.id, details, resources, item.risk);
+    return {
+      approval,
+      operation: item.id,
+      risk: item.risk,
+      resources,
+      details,
+      changes: changes && withDiff(changes),
+    };
   }
   return {
-    async preview(id, token) {
-      const session = previews.get(id);
-      if (!session || session.token !== token || session.expires < Date.now())
-        throw Error('This preview stopped or expired.');
-      return editor.preview(id, session.entry, false);
-    },
+    prepare,
+    preview: previews.page,
+    shutdown: previews.shutdown,
     list: () => [...tools.values()].map(({ handler, ...info }) => info),
     async execute(project, body) {
       await editor.describe(project);
-      const item = tools.get(body.tool);
-      if (!item || modes.indexOf(body.mode) < modes.indexOf(item.permission))
-        throw Object.assign(Error('Tool unavailable in this mode.'), { status: 403 });
+      const { item, args } = resolve(body);
       if (item.risk !== 'read' && body.confirm !== true) throw Error('Explicit confirmation required.');
       if (typeof body.execution !== 'string' && item.risk !== 'read')
         throw Error('An execution ID is required.');
-      const args = body.args ?? {};
-      check(item.input, args);
+      let details;
+      if (item.requiresReview) {
+        if (!body.approval) throw Error('Review this exact operation first.');
+        const bound = await binding(project, body);
+        details = bound.details;
+        editor.approvals.pending(project, body.approval, bound.conversation, item.id, details);
+      }
       return jobs.run(project, { ...body, model: args.model }, item.id, item.timeout, async () => {
-        const result = await item.handler(project, args, jobs.current().signal, body.mode);
-        if (
-          !result ||
-          !Object.hasOwn(result, item.output.key) ||
-          (item.output.type === 'array'
-            ? !Array.isArray(result[item.output.key])
-            : typeof result[item.output.key] !== item.output.type)
-        )
-          throw Error('Invalid tool response.');
-        return result;
+        if (details) editor.approvals.claim(project, body.approval);
+        try {
+          const result = await item.handler(project, args, jobs.current().signal, body.mode, details);
+          if (
+            !result ||
+            !Object.hasOwn(result, item.output.key) ||
+            (item.output.type === 'array'
+              ? !Array.isArray(result[item.output.key])
+              : typeof result[item.output.key] !== item.output.type)
+          )
+            throw Error('Invalid tool response.');
+          if (details) editor.approvals.finish(project, body.approval, true);
+          return result;
+        } catch (error) {
+          if (details) editor.approvals.finish(project, body.approval, false);
+          throw error;
+        }
       });
     },
   };

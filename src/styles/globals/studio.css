@@ -224,3 +224,7 @@ body[data-interface=simple] .composer-footer{flex-wrap:wrap}
 .assistant-context .copilot-live:not(:empty){border-inline-start:3px solid #a78bfa;padding:8px}
 .assistant-context details{min-width:0;overflow-wrap:anywhere}
 .assistant-context :is(input:not([type=checkbox]),textarea,select){min-width:0;max-width:100%;width:100%}
+.copilot-review{display:grid;min-width:0;gap:12px}
+.copilot-review pre,.assistant-context details pre{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;max-height:32vh}
+.copilot-review .application-actions{position:sticky;bottom:0;padding:10px;background:var(--bg)}
+@media(max-width:600px){.assistant-context.assistant-expanded[open]{inset:3vh 3vw auto;width:94vw;max-height:94vh;resize:none}}

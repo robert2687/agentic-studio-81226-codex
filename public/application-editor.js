@@ -564,6 +564,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       const [messages,threads,jobs]=await Promise.all([request(base+'/conversation'+params),
         request(base+'/threads'+params+'&query='+encodeURIComponent(filterHistory.value)),request(base+'/executions'+params)]);
       if(!here()||!host.isConnected||key!==conversation)return;
+      if(!runId.value)runId.value=jobs.find(job=>job.tool==='agents.start_task'&&job.status==='COMPLETED')?.summary??'';
       connection.textContent='Studio connected';
       show(messages);
       lastBuildFailed=messages.findLast(item=>item.role==='build')?.content.startsWith('Build failed:')??false;
@@ -590,9 +591,43 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     };
     filterHistory.onsearch=()=>reload().catch(e=>status(e.message,true));
     filterHistory.onkeydown=e=>{if(e.key==='Enter')reload().catch(err=>status(err.message,true));};
+    const review=async payload=>{
+      const info=await request(base+'/approvals','POST',payload);
+      const panel=make('div',undefined,'copilot-review');
+      const impact={
+        'build.start':'Install the locked npm packages without lifecycle scripts and build offline in Docker.',
+        'tests.run':'Execute the listed tests against saved source in isolated containers.',
+        'editor.restore_snapshot':'Save a recovery snapshot and restore the listed files, including any deletions.',
+        'agents.start_task':'Delegate one task. Model tasks send the description and assigned project knowledge to the configured provider.',
+        'git.commit':'Create a local commit from all staged files.',
+        'git.pull':'Fetch and fast-forward the working branch. Saved files may change.',
+        'git.fetch':'Contact the configured remote and update remote tracking branches.',
+        'git.stage':'Update the Git index for the selected paths.',
+        'git.create_branch':'Create a local branch at the current commit.'
+      };
+      panel.append(make('p',impact[info.operation]),make('strong',project.project.name+' · '+info.risk),
+        make('pre',info.resources.join('\n')),make('pre',JSON.stringify(info.details.args,null,2)));
+      if(info.changes)panel.append(diffs(info.changes));
+      const details=make('details');
+      details.append(make('summary','Approval details'),make('pre',JSON.stringify({approval:info.approval,...info.details},null,2)));
+      panel.append(details);
+      const ok=await new Promise(resolve=>{
+        const box=dialog('Review '+info.operation,panel);
+        const confirm=button('Approve and run',()=>box.close('approved'),'primary');
+        confirm.disabled=Boolean(info.changes?.some(c=>!c.patch.startsWith('diff --git ')));
+        panel.append(row(confirm,button('Reject',()=>box.close('rejected'))));
+        box.addEventListener('close',()=>resolve(box.returnValue==='approved'),{once:true});
+      });
+      if(!ok||dirty()||!here()||payload.conversation!==conversation||intent!==payload.mode){
+        await request(base+'/approvals','POST',{tool:payload.tool,conversation:payload.conversation,reject:info.approval});
+        throw Error('Operation declined or context changed. No action was started.');
+      }
+      payload.approval=info.approval;
+    };
     const tool=async(name,args={},work)=>{
       const execution=crypto.randomUUID();
       const payload={execution,conversation,mode:intent,tool:name,args,confirm:true};
+      if(['git.stage','git.create_branch','git.commit','git.fetch','git.pull','build.start','tests.run','agents.start_task','editor.restore_snapshot'].includes(name))await review(payload);
       if(work)work.execution=execution;
       let events;
       const timer=setTimeout(()=>{
@@ -617,11 +652,54 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       output.textContent=JSON.stringify(result,null,2);
       await reload();
     });
+    const delegates=make('details');
+    const delegateSelect=make('select'),operationSelect=make('select'),delegateOutput=make('pre');
+    const runId=input('');
+    const listAgents=button('Load agents',c=>handle(c,async()=>{
+      const {agents}=await tool('agents.list');
+      delegateSelect.replaceChildren();
+      for(const agent of agents){
+        const option=make('option',agent.name+' · '+agent.model);
+        option.value=agent.id;delegateSelect.append(option);
+      }
+      delegateSelect.onchange=()=>{
+        operationSelect.replaceChildren();
+        const agent=agents.find(a=>a.id===delegateSelect.value);
+        for(const name of agent?.tools??[]){
+          const option=make('option',name==='file'?'Read '+active:name);
+          option.value=name;operationSelect.append(option);
+        }
+      };
+      delegateSelect.onchange();
+      delegateOutput.textContent=agents.length?'Choose a task and enter its description in Message.':'No enabled agents. Configure an agent in Orchestration.';
+    }));
+    const agentCommand=(verb,c)=>handle(c,async()=>{
+      const operation=operationSelect.value;
+      const args=verb==='start_task'?{agent:delegateSelect.value,operation,description:instruction.value,...(operation==='file'?{path:active}:{})}:{id:runId.value};
+      const result=await tool('agents.'+verb,args);
+      runId.value=result.id;
+      delegateOutput.textContent=JSON.stringify(result,null,2);
+      await reload();
+    });
+    delegates.append(make('summary','Agent tasks'),listAgents,field('Assigned agent',delegateSelect),field('Operation',operationSelect),
+      button('Delegate message',c=>agentCommand('start_task',c)),field('Task run ID',runId),
+      row(button('Inspect task',c=>agentCommand('status',c)),button('Cancel task',c=>agentCommand('cancel_task',c))),delegateOutput);
+    const backups=make('details');
+    const snapshot=options(project.snapshots.map(s=>[s.id,s.title+' · '+new Date(s.created).toLocaleString()]));
+    backups.append(make('summary','Recovery'),field('Saved snapshot',snapshot),
+      button('Create snapshot',c=>handle(c,async()=>{
+        if(dirty())throw Error('Save your drafts first.');
+        const title=window.prompt('Snapshot name');
+        if(title){await tool('editor.create_snapshot',{title});await refresh();}
+      })),button('Review restore',c=>handle(c,async()=>{
+        if(dirty())throw Error('Save your drafts first.');
+        const result=await tool('editor.restore_snapshot',{id:snapshot.value});
+        await refresh(result.changed);
+      })));
     const shareDiff=input('','checkbox');
     const gitAction=(action,args)=>handle(null,async()=>{
       if(dirty())throw Error('Save unsaved files before Git operations.');
       if(intent!=='agent')throw Error('Choose Agent mode for Git changes.');
-      if(!window.confirm('Approve '+action+' in '+project.project.name+'?\n'+JSON.stringify(args,null,2)))return;
       const result=await tool(action,args);
       output.textContent=JSON.stringify(result,null,2);
       if(action==='git.pull')await refresh([...documents.keys()]);
@@ -717,7 +795,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       const found=await quality('?project='+id);
       const names=found.tests.map(t=>t.path);
       if(!names.length)throw Error('No supported tests discovered.');
-      if(!here()||work.controller.signal.aborted||!window.confirm('Run these tests in isolated Docker?\n'+names.join('\n')))return;
+      if(!here()||work.controller.signal.aborted)return;
       let result=await tool('tests.run',{tests:names},work);
       work.run=result.id;
       if(work.controller.signal.aborted)await quality('runs/'+work.run+'/stop',{});
@@ -733,9 +811,10 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     }));
     tests.dataset.copilotTests='';
     const build=button('Build Vite',c=>{
-      if(!window.confirm('Install locked npm dependencies without scripts and run the offline Vite build in Docker?'))return;
       return run(c,'Building Vite preview…',async work=>{
         const result=await tool('build.start',{},work);
+        const reachable=await fetch(result.url,{cache:'no-store'});
+        if(!reachable.ok||!((await reachable.text()).trim()))throw Error('Vite output is not reachable.');
         if(here()){builtPreviews.set(id,result.url);lastResult='Vite preview built. Tests not run.';switchMode('preview');}
       });
     });
@@ -745,7 +824,11 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       if(action==='stop'){builtPreviews.delete(id);pausePreview();status('Preview stopped.');}
       else{
         entry=result.entry;refreshToken++;
-        builtPreviews.set(id,'/api/editor/'+base+'/managed-preview?token='+encodeURIComponent(result.token));
+        const url='/api/editor/'+base+'/managed-preview?token='+encodeURIComponent(result.token);
+        const response=await fetch(url,{cache:'no-store'});
+        if(!response.ok)throw Error((await response.json()).error);
+        if(!(await response.text()).trim())throw Error('Empty preview response.');
+        builtPreviews.set(id,url);
         switchMode('preview');
       }
     });
@@ -759,13 +842,19 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       instruction.focus();
     });
     host.append(make('strong',project.project.name),connection,expand,history,thread,live,activity,stop,field('Mode',modePicker),field('Model',model),
-      field('Message',instruction),picker,contextTools,field('Share saved selections, project paths, Git status, recent chat and diagnostics with the model',approved),
+      field('Message',instruction),picker,contextTools,delegates,backups,field('Share saved selections, project paths, Git status, recent chat and diagnostics with the model',approved),
       row(button('Send',submit,'primary'),button('Retry',submit),diagnose,docs,button('Clear chat',c=>handle(c,async()=>{
         if(window.confirm('Clear saved conversation and assistant build messages for this project?')){
           await request(base+'/clear-chat','POST',{conversation});await reload();
         }
       }))),row(build,tests,button('Preview',()=>previewAction('start')),button('Restart preview',()=>previewAction('restart')),button('Stop preview',()=>previewAction('stop')),
-        button('Git changes',()=>openSourceControl(id))));
+        button('Build logs',c=>handle(c,async()=>{
+          const jobs=await request(base+'/executions?conversation='+encodeURIComponent(conversation));
+          const build=jobs.find(job=>job.tool==='build.start');
+          if(!build)throw Error('No recorded Copilot build in this conversation.');
+          const result=await tool('build.logs',{id:build.id});
+          dialog('Build '+result.status,make('pre',result.log||result.error||result.summary||'No logs yet.'));
+        })),button('Git changes',()=>openSourceControl(id))));
     const processControls=[build,tests,...[...host.querySelectorAll('button')].filter(el=>['Preview','Restart preview','Stop preview'].includes(el.textContent))];
     const permissions=()=>{
       for(const control of processControls){control.disabled=intent!=='agent';control.title=intent!=='agent'?'Choose Agent mode to run processes':'';}
@@ -785,7 +874,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
           if(dirty())throw Error('Save or discard unsaved edits before applying.');
           if(pending.changes.some(change=>!change.patch.startsWith('diff --git ')))throw Error('Cannot apply a diff too large to inspect. Request smaller edits.');
           const rerun=intent==='agent';
-          const result=await tool('editor.apply_patch',{proposal:pending.proposal});
+          const result=await tool('editor.apply_approved_patch',{proposal:pending.proposal});
           if(!here())return;
           issues=pending.changes.flatMap(change=>change.issues??[]);proposal=null;
           lastResult=result.report+'\nBuild and tests not run.';

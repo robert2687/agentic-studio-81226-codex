@@ -16,10 +16,10 @@ export function withDiff(changes){
 
 const previewPolicy="sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 
-export function editorRoutes(service,{authorized,send,readBody,memory,quality}){
+export function editorRoutes(service,{authorized,send,readBody,memory,quality,orchestration}){
   const editor=service.editor;
   const vite=createVitePreview(service,process.env.STUDIO_WORKER_SOCKET);
-  const tools=copilotTools(service,{vite,memory,quality,withDiff});
+  const tools=copilotTools(service,{vite,memory,quality,orchestration,withDiff});
   const jobs=editor.assistant.jobs;
   async function handle(request,response,url){
     const {pathname,searchParams}=url;
@@ -44,6 +44,10 @@ export function editorRoutes(service,{authorized,send,readBody,memory,quality}){
       if(type!=='projects')return reply(404,{error:'Application editor endpoint not found.'});
       if(method==='GET'){
         const conversation=searchParams.get('conversation')??'main';
+        if(action==='approvals'){
+          await editor.describe(id);
+          return reply(200,editor.approvals.list(id,jobs.thread(id,conversation)));
+        }
         if(action==='conversation')return reply(200,await editor.assistant.history(id,conversation));
         if(['tools','executions','events','threads'].includes(action)){
           await editor.describe(id);
@@ -63,6 +67,7 @@ export function editorRoutes(service,{authorized,send,readBody,memory,quality}){
       }
       if(method==='PUT'&&action==='file')return reply(200,await editor.save(id,await readBody(request)));
       if(method==='POST'){
+        if(action==='approvals')return reply(200,await tools.prepare(id,await readBody(request,{limit:40000})));
         if(action==='tool')return reply(200,await tools.execute(id,await readBody(request,{limit:40000})));
         if(action==='threads'||action==='cancel'){
           await editor.describe(id);
@@ -124,5 +129,5 @@ export function editorRoutes(service,{authorized,send,readBody,memory,quality}){
       return reply(failure.status,failure.value);
     }
   }
-  return Object.assign(handle,{isBuilding:vite.isBuilding});
+  return Object.assign(handle,{isBuilding:vite.isBuilding,shutdown:tools.shutdown});
 }

@@ -45,7 +45,7 @@ async function perform(path, body, signal) {
       }),
     });
     const result = await preview.build('worker', signal);
-    return { assets: preview.exportAssets(result.url) };
+    return { assets: preview.exportAssets(result.url), logs:result.logs };
   }
   const { tests, containerId } = body;
   const names = discoverTests([...files.keys()]).map((item) => item.path);

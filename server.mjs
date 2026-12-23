@@ -62,7 +62,7 @@ const runAutomation=releaseWorkflows({findRun:id=>saved.get(id),checkRelease:ins
 const settingsApi=settingsRoutes(settings,send,readJsonObject,{runAutomation});
 const sourceControl=await createSourceControl({dir:fileURLToPath(dir),buildFiles:id=>{const run=saved.get(id);return run?.status==='completed'?run.files:null;},settings,runInfo:id=>saved.get(id),notify});
 const workspaceApi=workspaceRoutes({authorized:settingsApi.authorized,notifications,profiles,settings,sourceControl});
-const editorApi=editorRoutes(sourceControl,{quality:()=>quality,memory:(scope,documents)=>library.action({action:'preview',scope,documents,budget:8000}),authorized:settingsApi.authorized,send,readBody:readJsonObject});
+const editorApi=editorRoutes(sourceControl,{orchestration:()=>orchestration,quality:()=>quality,memory:(scope,documents)=>library.action({action:'preview',scope,documents,budget:8000}),authorized:settingsApi.authorized,send,readBody:readJsonObject});
 const githubApi=sourceControlRoutes(sourceControl,{authorized:settingsApi.authorized,send,readBody:readJsonObject});
 for(const name of (await readdir(dir)).filter(name=>/^[\da-f-]{36}\.json$/.test(name))) {
   try {
@@ -326,6 +326,7 @@ if(containerMode&&!process.env.STUDIO_SETTINGS_PASSWORD)throw Error('Set a Studi
 for(const event of ['SIGINT','SIGTERM'])process.once(event,()=>{
   server.close();
   sourceControl.editor.assistant.jobs.shutdown();
+  void editorApi.shutdown();
   for(const controller of active.values())controller.abort();
   quality.close();
 });

@@ -1,3 +1,4 @@
+import {sourceDigest} from './approvals.mjs';
 import {workerCall} from '../quality/worker-client.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -37,17 +38,19 @@ const buildCommand=[
 
 export function createVitePreview(sourceControl,socket){
   const active=new Set(),artifacts=new Map();
-  async function build(project,signal){
+  const capture=project=>sourceControl.captureTestSource(project,path=>(editableName(path)||/\.(?:png|jpe?g|webp|gif|woff2?)$/i.test(path))&&!/(^|\/)(?:node_modules|dist|\.jules|\.github)\//i.test(path)&&
+        !/(^|\/)\.env(?:\.|$)/i.test(path));
+  async function build(project,signal,expected){
     if(active.size>=2||active.has(project))throw Error('Wait for a running preview build to finish.');
     active.add(project);
     let temp,host;
     const token=randomUUID();
     const prefix='studio-vite-'+token;
     try{
-      const snapshot=await sourceControl.captureTestSource(project,path=>editableName(path)&&!/(^|\/)(?:node_modules|dist|\.jules|\.github)\//i.test(path)&&
-        !/(^|\/)\.env(?:\.|$)/i.test(path));
+      const snapshot=await capture(project);
+      if(expected&&sourceDigest(snapshot.files)!==expected)throw Error('Build source changed since approval.');
       if(socket){
-        const {assets}=await workerCall(socket,'vite',{files:snapshot.files,signal});
+        const {assets,logs}=await workerCall(socket,'vite',{files:snapshot.files,signal});
         const files=new Map();
         for(const [name,value] of assets){
           const ext=name.split('.').at(-1);
@@ -57,7 +60,7 @@ export function createVitePreview(sourceControl,socket){
         if(!files.has('index.html'))throw Error('Missing preview entry.');
         artifacts.set(token,files);
         if(artifacts.size>8)artifacts.delete(artifacts.keys().next().value);
-        return {url:'/api/editor/vite-preview/'+token+'/index.html'};
+        return {url:'/api/editor/vite-preview/'+token+'/index.html',logs};
       }
       const manifest=snapshot.files.get('package.json'),lock=snapshot.files.get('package-lock.json');
       if(!manifest||!lock)throw Error('Isolated Vite preview requires package.json and package-lock.json.');
@@ -93,12 +96,15 @@ export function createVitePreview(sourceControl,socket){
       }
       await writeFile(join(install,'package.json'),manifest);
       await writeFile(join(install,'package-lock.json'),lock);
+      const logs=[];
       const volume=prefix+'-deps';
       const opts=['--rm','--cpus','2','--memory','2g','--pids-limit','180','--cap-drop','ALL','--security-opt','no-new-privileges','--read-only',
         '--tmpfs','/tmp:rw,size=256m','-e','HOME=/tmp','-e','npm_config_cache=/tmp/npm'];
       async function run(args,timeout,stage){
         const result=await docker(args,{host,timeout,signal});
-        if(result.code!==0)throw Error(stage+': '+(sanitize(result.stderr||result.stdout,1200)||'Docker command failed.'));
+        const output=sanitize(result.stderr||(stage==='Install dependencies'?result.stdout:''),4000);
+        if(output)logs.push(stage+' · '+output);
+        if(result.code!==0)throw Error(stage+': '+(output||sanitize(result.stdout,3000)||'Docker command failed.'));
         return result.stdout;
       }
       await run(['volume','create',volume],8000,'Prepare build');
@@ -121,7 +127,7 @@ export function createVitePreview(sourceControl,socket){
       if(!files.has('index.html'))throw Error('The build did not produce dist/index.html.');
       artifacts.set(token,files);
       if(artifacts.size>8)artifacts.delete(artifacts.keys().next().value);
-      return {url:'/api/editor/vite-preview/'+token+'/index.html'};
+      return {url:'/api/editor/vite-preview/'+token+'/index.html',logs};
     }finally{
       if(host){
         await docker(['rm','-f',prefix+'-install',prefix+'-build'],{host}).catch(()=>{});
@@ -131,5 +137,5 @@ export function createVitePreview(sourceControl,socket){
       active.delete(project);
     }
   }
-  return {build,exportAssets:url=>Array.from(artifacts.get(url.split('/').at(-2)),([name,file])=>[name,file.body.toString('base64')]),isBuilding:project=>active.has(project),asset:(token,path)=>artifacts.get(token)?.get(path)};
+  return {build,capture,exportAssets:url=>Array.from(artifacts.get(url.split('/').at(-2)),([name,file])=>[name,file.body.toString('base64')]),isBuilding:project=>active.has(project),asset:(token,path)=>artifacts.get(token)?.get(path)};
 }

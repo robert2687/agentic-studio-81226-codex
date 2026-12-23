@@ -133,7 +133,7 @@ function rawElement(tag,contents){
   return item;
 }
 
-export async function renderWorkingPreview(entry,read,{fullStack=false,visual=false,files}={}){
+export async function renderWorkingPreview(entry,read,{fullStack=false,visual=false,files,strict=false}={}){
   const markup=await read(entry);
   const document=parse(markup);
   const html=document.childNodes.find(node=>node.tagName==='html');
@@ -206,6 +206,7 @@ export async function renderWorkingPreview(entry,read,{fullStack=false,visual=fa
   if(fullStack){
     body.attrs.push({name:'data-preview',value:''});
   }
+  if(strict&&diagnostics.length)throw Error('Preview compilation: '+diagnostics.join(' · '));
   if(diagnostics.length){
     const notice=fragment('<p role="alert"></p>');
     notice.childNodes=[{nodeName:'#text',value:'Preview compilation: '+diagnostics.join(' · '),parentNode:notice}];

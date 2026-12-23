@@ -88,7 +88,7 @@ test('the GitHub version marker upgrades populated legacy editor tables in place
   const migrated=await createSourceControl({dir,buildFiles:()=>null,settings:{}});
   const db=new DatabaseSync(filename,{readOnly:true});
   try{
-    assert.equal(version(db),3);
+    assert.equal(version(db),4);
     const messages=await migrated.editor.assistant.history(project.id,'main');
     assert.equal(messages[0].content,'Preserve my question');
     assert.equal(messages[0].execution,null);

@@ -5,7 +5,8 @@ import { sanitize } from '../quality/diagnostics.mjs';
 export function executions(db) {
   db.exec(`
     UPDATE assistant_jobs SET status='FAILED',error='Studio restarted. Inspect the working copy before retrying.'
-      WHERE status IN ('QUEUED','RUNNING','PLANNING','VALIDATING','WAITING_APPROVAL');
+      WHERE status IN ('QUEUED','RUNNING','PLANNING','VALIDATING') OR
+        (status='WAITING_APPROVAL' AND NOT EXISTS (SELECT 1 FROM assistant_approvals a WHERE a.id=assistant_jobs.proposal AND a.status='PENDING'));
   `);
   const scope = new AsyncLocalStorage(),
     active = new Map(),
@@ -54,6 +55,9 @@ export function executions(db) {
           .get(project, id)
       )
         throw Error('Finish this conversation’s pending tasks first.');
+      db.prepare(
+        "UPDATE assistant_approvals SET status='REJECTED',payload=NULL,updated=? WHERE project=? AND conversation=? AND status='PENDING'",
+      ).run(now, project, id);
       db.prepare('DELETE FROM assistant_messages WHERE project=? AND conversation=?').run(project, id);
       db.prepare('DELETE FROM assistant_threads WHERE project=? AND id=?').run(project, id);
       id = 'main';
@@ -127,7 +131,7 @@ export function executions(db) {
       "DELETE FROM assistant_events WHERE project=? AND job IN (SELECT id FROM assistant_jobs WHERE project=? AND updated<? AND status IN ('COMPLETED','FAILED','CANCELLED'))",
     ).run(project, project, now - 86400000);
     event(project, id, 'execution.status', { status: 'QUEUED' });
-    event(project, id, 'tool.started', { tool });
+    event(project, id, 'tool.started', { tool, execution: id });
     const control = new AbortController();
     const signal = AbortSignal.any([control.signal, AbortSignal.timeout(timeout)]);
     active.set(id, control);
@@ -161,7 +165,7 @@ export function executions(db) {
         '',
         result.proposal ?? null,
         result.report ??
-          result.status ??
+          (tool === 'agents.start_task' ? result.id : result.status) ??
           result.model ??
           result.id ??
           (tool === 'build.start' ? 'Built index.html' : ''),
@@ -172,6 +176,17 @@ export function executions(db) {
       state(project, id, control.signal.aborted ? 'CANCELLED' : 'FAILED', error.message);
       throw error;
     } finally {
+      const row = lookup(project, id);
+      if (row)
+        console.info(
+          JSON.stringify({
+            event: 'copilot.tool',
+            execution: id,
+            tool,
+            status: row.status,
+            elapsedMs: Date.now() - now,
+          }),
+        );
       active.delete(id);
       partial.delete(id);
     }
@@ -223,6 +238,22 @@ export function executions(db) {
   }
   return {
     current,
+    link(project, run) {
+      db.prepare('INSERT INTO assistant_delegations VALUES (?,?,?,?)').run(
+        project,
+        current().conversation,
+        run,
+        current().id,
+      );
+    },
+    requireLink(project, run) {
+      if (
+        !db
+          .prepare('SELECT 1 FROM assistant_delegations WHERE project=? AND conversation=? AND run=?')
+          .get(project, current().conversation, run)
+      )
+        throw Error('Agent task unavailable.');
+    },
     threads,
     thread,
     run,

@@ -115,3 +115,20 @@ test('working previews bundle local modules and report invalid source without in
   files['public/app.ts']='import outside from "unknown-package"; outside();';
   assert.match(await renderWorkingPreview('public/index.html',read),/Package import "unknown-package" requires an isolated project build/);
 });
+
+test('strict preview bundles React DOM, TypeScript, JSX, Lucide and Tailwind and fails on missing imports',async()=>{
+  const files={
+    'index.html':'<div id="root"></div><script type="module" src="/src/main.tsx"></script>',
+    'src/main.tsx':`import React from "react";import {createRoot} from "react-dom/client";
+      import {Check} from "lucide-react";import "./style.css";import {label} from "./data";
+      const title:string=label;createRoot(document.getElementById("root")!).render(<button className="p-4"><Check/>{title}</button>);`,
+    'src/data.ts':'export const label:string="StudioTestLabel";',
+    'src/style.css':'@import "tailwindcss";'
+  };
+  const render=()=>renderWorkingPreview('index.html',async name=>files[name],{files:new Set(Object.keys(files)),strict:true});
+  const html=await render();
+  assert.match(html,/StudioTestLabel/);
+  assert.match(html,/\.p-4\s*\{/);
+  files['src/main.tsx']='import "missing-package";';
+  await assert.rejects(render(),/missing-package/);
+});

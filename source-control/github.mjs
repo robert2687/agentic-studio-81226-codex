@@ -129,6 +129,21 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
     CREATE INDEX IF NOT EXISTS assistant_job_events ON assistant_events(project,job,seq);
     CREATE INDEX IF NOT EXISTS assistant_owner ON assistant_jobs(owner,project,created);
     CREATE INDEX IF NOT EXISTS assistant_approval ON assistant_jobs(project,proposal);
+  `,`
+    CREATE TABLE IF NOT EXISTS assistant_approvals(id TEXT PRIMARY KEY,project TEXT NOT NULL,conversation TEXT NOT NULL,owner TEXT NOT NULL,
+      operation TEXT NOT NULL,arguments TEXT NOT NULL,resources TEXT NOT NULL,risk TEXT NOT NULL,expires INTEGER NOT NULL,
+      status TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,payload TEXT);
+    CREATE INDEX IF NOT EXISTS assistant_decisions ON assistant_approvals(project,conversation,status,created);
+    CREATE TABLE IF NOT EXISTS assistant_decision_log(seq INTEGER PRIMARY KEY,project TEXT,approval TEXT,status TEXT,created INTEGER);
+    CREATE INDEX IF NOT EXISTS assistant_decision_history ON assistant_decision_log(project,approval,seq);
+    CREATE TRIGGER IF NOT EXISTS assistant_record_request AFTER INSERT ON assistant_approvals BEGIN
+      INSERT INTO assistant_decision_log(project,approval,status,created) VALUES(NEW.project,NEW.id,NEW.status,NEW.created);
+    END;
+    CREATE TRIGGER IF NOT EXISTS assistant_record_decision AFTER UPDATE OF status ON assistant_approvals WHEN NEW.status<>OLD.status BEGIN
+      INSERT INTO assistant_decision_log(project,approval,status,created) VALUES(NEW.project,NEW.id,NEW.status,NEW.updated);
+    END;
+    CREATE TABLE IF NOT EXISTS assistant_delegations(project TEXT,conversation TEXT,run TEXT PRIMARY KEY,execution TEXT NOT NULL);
+
   `]);}catch(error){db.close();throw error;}
   const key=credentialKey(),authorizations=new Map(),refreshing=new Map(),locks=new Set();
   const repositoryIndex=new Map();
@@ -508,7 +523,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
         catch{throw new GitHubError(500,'Could not remove local project files. Check folder permissions and retry permanent deletion.');}
         db.exec('BEGIN IMMEDIATE');
         try{
-          for(const table of ['editor_history','editor_cursor','editor_snapshots','assistant_messages','assistant_threads','assistant_jobs','assistant_events'])db.prepare('DELETE FROM '+table+' WHERE project=?').run(id);
+          for(const table of ['editor_history','editor_cursor','editor_snapshots','assistant_messages','assistant_threads','assistant_jobs','assistant_events','assistant_approvals','assistant_decision_log','assistant_delegations'])db.prepare('DELETE FROM '+table+' WHERE project=?').run(id);
           db.prepare('DELETE FROM git_projects WHERE id=?').run(id);
           db.exec('COMMIT');
         }catch(error){db.exec('ROLLBACK');throw error;}

@@ -20,7 +20,7 @@ const originals=new Map();
 // The same stores must be copied for upgrade tests and checked after restart.
 const schemas = new Map([
   ['settings.sqlite', 3],
-  ['github.sqlite', 3],
+  ['github.sqlite', 4],
   ['agents.sqlite', 1],
   ['quality.sqlite', 1],
   ['notifications.sqlite', 1],
@@ -297,6 +297,7 @@ try{
   for(const [name,version] of schemas){
     const db=new DatabaseSync(join(working,name),{readOnly:true});
     try{
+      db.exec('PRAGMA busy_timeout=5000');
       assert.equal(db.prepare('PRAGMA user_version').get().user_version,version,name+' schema version');
       assert.equal(db.prepare('PRAGMA quick_check(1)').get().quick_check,'ok',name+' integrity');
     }finally{db.close();}
