@@ -1,9 +1,11 @@
+import { element as node,projectDialog,downloadText } from '/src/components/ui/elements.js';
+import { filterProjects,updateProject } from '/src/features/projects/projects.js';
 import { createProfileController, mountWorkspaceMenu, workspaceProfilesPanel } from '/src/features/workspace/WorkspaceProfiles.js';
 import { mountNotificationCenter, notificationPreferencesPanel } from '/src/features/notifications/NotificationCenter.js';
 import { mountSetupWizard } from '/src/features/onboarding/SetupWizard.js';
 import { mountAppShell } from '/src/app/AppShell.js';
-import { storage } from '/src/app/AppProviders.js';
-import { navRoute, projectId as runIdPattern, resolveRoute, routeNames as names } from '/src/app/AppRouter.js';
+import { storage,withLocalSession } from '/src/app/AppProviders.js';
+import { primarySection, projectId as runIdPattern, resolveRoute, routeNames as names } from '/src/app/AppRouter.js';
 import { mountApplicationEditor } from './application-editor.js';
 import { enhanceEditor, initAppearance } from './appearance.js';
 import { mountSettings } from './settings.js';
@@ -55,12 +57,6 @@ const paths={
 };
 const $=id=>document.getElementById(id);
 function icon(name){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[name]+'</svg>';}
-function node(tag,text,className){
-  const element=document.createElement(tag);
-  if(text!==undefined) element.textContent=text;
-  if(className) element.className=className;
-  return element;
-}
 function paintIcons(root=document){
   root.querySelectorAll('[data-icon]').forEach(element=>{
     if(paths[element.dataset.icon]&&!element.firstElementChild)element.innerHTML=icon(element.dataset.icon);
@@ -69,6 +65,21 @@ function paintIcons(root=document){
 paintIcons();
 document.querySelector('.studio-skip').onclick=event=>{event.preventDefault();$('studio-main').focus();};
 let activeProject;
+const interfaceMode=$('interface-mode');
+interfaceMode.value=storage.read('studio-interface')==='advanced'?'advanced':'simple';
+function applyInterface(){
+  document.body.dataset.interface=interfaceMode.value;
+}
+applyInterface();
+interfaceMode.onchange=()=>{
+  storage.write('studio-interface',interfaceMode.value);
+  applyInterface();
+};
+$('panel-toggle').onclick=event=>{
+  const open=document.body.classList.toggle('show-panels');
+  event.currentTarget.setAttribute('aria-expanded',String(open));
+  event.currentTarget.textContent=open?'Hide panels':'Panels';
+};
 const navButtons=[...document.querySelectorAll('.nav')];
 for(const button of navButtons) button.setAttribute('aria-label',button.textContent.trim());
 initAppearance(storage);
@@ -163,7 +174,8 @@ function stageRows(){
     badge.style.display='grid';
     badge.style.placeItems='center';
     const details=node('div');
-    details.append(node('strong',title),node('p',roles));
+    const friendly={orchestrate:'Understanding your request',plan:'Planning & design',implement:'Building',build:'Compiling',qa:'Testing',optimize:'Optimizing',release:state==='done'?'Ready':'Preparing release'};
+    details.append(node('strong',title,'stage-detail'),node('strong',friendly[id]??title,'stage-simple'),node('p',roles));
     row.append(badge,details,node('span',({
       done:'Passed',running:'Running',failed:'Failed',cancelled:'Cancelled',interrupted:'Interrupted',waiting:run?.status==='planned'?'Skipped':'Waiting'
     })[state],'stage-state'));
@@ -180,7 +192,8 @@ function screen(){
   $('cancel').hidden=!running;
   $('run-status').textContent=statusText[run?.status] ?? 'Ready';
   $('run-status').dataset.status=run?.status??'ready';
-  $('pipeline-caption').textContent=run?.title??'Follow the engineering stages of your run.';
+  const fixing=running&&run.events?.some(event=>event.text.startsWith('Validation failed. Repair '))&&['qa','build'].includes(run.stage);
+  $('pipeline-caption').textContent=fixing?'Fixing issues and retesting':run?.title??'Follow the engineering stages of your run.';
   $('run-id').textContent=run?'Run '+run.id.slice(0,8):'No active run';
   $('copy-run').hidden=!run;
   const total=run?.mode==='plan'?2:config.stages.length;
@@ -304,6 +317,7 @@ async function view(name,id,initial){
   shell.route();
   activeProject=name==='application'&&id?.[0]==='project'?id[1]:['command','quality','technical'].includes(name)?id?.project??id:undefined;
   shell.status.context(activeProject);
+  if(name!=='application')applicationEditor.pausePreview();
   if(name!=='home')dashboardPanel?.close();
   if(name!=='orchestration')orchestrationPanel?.close();
   if(name!=='quality')qualityPanel?.close();
@@ -311,7 +325,7 @@ async function view(name,id,initial){
   if(name!=='technical')technicalPanel?.close();
   const panelId=name==='session'?'studio':name;
   for(const panel of document.querySelectorAll('.view')) panel.hidden=panel.id!==panelId;
-  const activeNav=navRoute(name,id);
+  const activeNav=primarySection(name,id);
   navButtons.forEach(button=>{
     button.classList.toggle('selected',button.dataset.view===activeNav);
     if(button.dataset.view===activeNav) button.setAttribute('aria-current','page');
@@ -342,7 +356,7 @@ async function view(name,id,initial){
     try{
       const {mountDashboard}=await import('/src/components/dashboard/Dashboard.js');
       if(currentView!==navigation)return;
-      dashboardPanel??=mountDashboard($('dashboard-root'),{run:route=>route==='clone'?openRepositoryClone():navigate(route),icons:paintIcons});
+      dashboardPanel??=mountDashboard($('dashboard-root'),{run:navigate,clone:openRepositoryClone,icons:paintIcons});
       dashboardPanel.open();
       setupWizard.firstRun();
     }catch(error){if(currentView===navigation)$('dashboard-root').textContent=error.message;}
@@ -364,6 +378,7 @@ async function view(name,id,initial){
     const [type,project,file]=id??[];
     if(!project)return navigate('history');
     await applicationEditor.open(type,project,file);
+    if(currentView===navigation)activeProject=applicationEditor.captureProfile()?.project;
   }
   if(name==='orchestration'){
     try{
@@ -487,7 +502,15 @@ window.addEventListener('hashchange',locationView);
 navButtons.forEach(button=>button.onclick=()=>navigate(button.dataset.view));
 
 const draftStatus=$('draft-status');
+let draftTimer;
+function queueDraft(){
+  clearTimeout(draftTimer);
+  draftTimer=setTimeout(saveDraft,250);
+}
+window.addEventListener('pagehide',()=>{if(draftTimer)saveDraft();});
 function saveDraft(){
+  clearTimeout(draftTimer);
+  draftTimer=undefined;
   const draft={brief:$('brief').value,repository:$('repository').value,mode:$('mode').value,buildType:$('build-type').value};
   const saved=storage.write('agentic-draft',JSON.stringify(draft));
   draftStatus.textContent=saved?(draft.brief || draft.repository?'Draft saved on this browser.':''):'Draft storage is unavailable in this browser.';
@@ -509,8 +532,8 @@ try {
   if(['full-stack','prototype'].includes(draft?.buildType)) $('build-type').value=draft.buildType;
   if($('brief').value || $('repository').value) draftStatus.textContent='Draft restored from this browser.';
 } catch {}
-$('brief').oninput=saveDraft;
-$('repository').oninput=saveDraft;
+$('brief').oninput=queueDraft;
+$('repository').oninput=queueDraft;
 $('example').onclick=()=>{
   $('brief').value='Build a project tracker for a small design team. Let teammates add items, mark work complete, and filter open and completed work.';
   saveDraft();
@@ -567,6 +590,7 @@ async function addAttachments(input){
 for(const id of ['files','screenshots']) $(id).onchange=()=>addAttachments($(id));
 $('request').onsubmit=async event=>{
   event.preventDefault();
+  if($('start').disabled)return;
   showError();
   $('start').disabled=true;
   try{
@@ -599,7 +623,6 @@ $('copy-run').onclick=async()=>{
 };
 let previewRun,editorRun;
 let editorFiles,editorLoad;
-const fileEdits=new Map();
 
 function populatePreview(){
   const target=$('preview-body');
@@ -619,14 +642,13 @@ function populatePreview(){
   target.replaceChildren(frame);
 }
 
-function showFile(runId,filename,readOnly){
+function showFile(runId,filename,plan){
   const files=editorFiles;
   const box=node('textarea',undefined,'workspace-editor-text');
   box.setAttribute('aria-label','Source file '+filename);
   box.spellcheck=false;
-  box.readOnly=readOnly;
-  const key=runId+'/'+filename;
-  box.value=fileEdits.get(key)??files[filename];
+  box.readOnly=true;
+  box.value=files[filename];
   const toolbar=node('div',undefined,'workspace-editor-tools');
   const select=node('select');
   select.setAttribute('aria-label','Source file');
@@ -636,19 +658,18 @@ function showFile(runId,filename,readOnly){
     select.append(option);
   }
   select.value=filename;
-  select.onchange=()=>showFile(runId,select.value,readOnly);
+  select.onchange=()=>showFile(runId,select.value,plan);
   const download=node('button','Download file','subtle');
   download.type='button';
-  download.onclick=()=>{
-    const link=node('a');
-    link.href=URL.createObjectURL(new Blob([box.value],{type:'text/plain;charset=utf-8'}));
-    link.download=filename;
-    link.click();
-    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
-  };
-  const notes=node('p',readOnly?'Generated plan · read only':'Edits are kept in this tab. The verified build and ZIP use the original source.','workspace-editor-note');
-  box.addEventListener('input',()=>fileEdits.set(key,box.value));
+  download.onclick=()=>downloadText(filename,box.value);
+  const notes=node('p',plan?'Generated plan · read only':'Original release · edits are saved in the project working copy.','workspace-editor-note');
   toolbar.append(select,download);
+  if(!plan){
+    const edit=node('button','Edit in Studio','primary');
+    edit.type='button';
+    edit.onclick=()=>navigate('edit/run/'+runId+'?'+new URLSearchParams({file:filename}));
+    toolbar.append(edit);
+  }
   $('editor-body').replaceChildren(toolbar,enhanceEditor(box),notes);
 }
 async function populateEditor(){
@@ -680,8 +701,8 @@ function syncDocuments(){
   if(workspace.isOpen('preview')) populatePreview();
   if(workspace.isOpen('editor')) populateEditor();
 }
-$('preview').onclick=()=>{workspace.activate('preview');populatePreview();};
-$('source').onclick=()=>{workspace.activate('editor');populateEditor();};
+$('preview').onclick=()=>workspace.activate('preview');
+$('source').onclick=()=>workspace.activate('editor');
 let activatingSourceControl=false;
 function openSourceControl(id,activate=true){
   if(activate){
@@ -690,7 +711,7 @@ function openSourceControl(id,activate=true){
     finally{activatingSourceControl=false;}
   }
   if(!sourceControlPanel) sourceControlPanel=mountSourceControl($('source-control-body'),{
-    storage,getRun:()=>run,getModel:()=>$('model-route').value,settings:()=>navigate('settings/github'),editProject:id=>navigate('edit/project/'+id)
+    storage,clone:openRepositoryClone,getRun:()=>run,getModel:()=>$('model-route').value,settings:()=>navigate('settings/github'),editProject:id=>navigate('edit/project/'+id)
   });
   sourceControlPanel.open(id);
 }
@@ -713,48 +734,42 @@ $('new-project').onclick=()=>{
   modal.onclose=()=>modal.remove();
   document.body.append(modal);modal.showModal();
 };
-let triedProjectAuthorization=false;
+
 let projectListMode='active';
 const lifecycleChannel=new BroadcastChannel('agentic-studio-project-lifecycle');
 async function projectRequest(path,method='GET',body){
+  if(method==='GET')return withLocalSession(path.slice('/api/'.length));
   const options={method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)};
-  let response=await fetch(path,options);
-  if(response.status===401&&!triedProjectAuthorization){
-    triedProjectAuthorization=true;
-    const authorization=await fetch('/api/settings/session',{method:'POST',headers:options.headers,body:'{}'});
-    if(authorization.ok)response=await fetch(path,options);
-  }
+  const response=await fetch(path,options);
   if(!response.ok)throw Error((await response.json()).error??'Project management could not complete the request.');
   return response.json();
 }
-function projectDialog(title,description,fields,submit,perform){
-  const dialog=node('dialog',undefined,'config-dialog'),form=node('form'),error=node('p',undefined,'danger-text');
-  error.setAttribute('role','alert');
-  const cancel=node('button','Cancel','subtle'),apply=node('button',submit,'primary');
-  cancel.type='button';apply.type='submit';cancel.onclick=()=>dialog.close();
-  form.append(node('h2',title),node('p',description),...fields,error,cancel,apply);
-  form.onsubmit=async event=>{
-    event.preventDefault();apply.disabled=true;cancel.disabled=true;error.textContent='';
-    try{await perform();dialog.close();}
-    catch(problem){error.textContent=problem.message;}
-    finally{apply.disabled=false;cancel.disabled=false;}
-  };
-  dialog.addEventListener('cancel',event=>{if(apply.disabled)event.preventDefault();});
-  dialog.onclose=()=>dialog.remove();dialog.append(form);document.body.append(dialog);dialog.showModal();
-}
-async function loadEditableProjects(navigation){
+let collectionFilter='all';
+async function loadEditableProjects(navigation,cached){
   const area=$('editable-projects');
   const mode=projectListMode;
   try{
-    const projects=await projectRequest(mode==='trash'?'/api/projects/trash':'/api/projects');
+    const projects=cached??await projectRequest(mode==='trash'?'/api/projects/trash':'/api/projects');
     if(currentView!==navigation||mode!==projectListMode)return;
-    const shown=projects.filter(project=>mode==='trash'||Boolean(project.archivedAt)===(mode==='archived'));
+    const favorite=id=>storage.read('studio-favorite-'+id)==='1';
+    const shown=filterProjects(projects,mode,collectionFilter,favorite);
     const controls=node('div',undefined,'studio-actions');
     for(const [key,label] of [['active','Active'],['archived','Archived'],['trash','Trash']]){
       const tab=node('button',label,key===mode?'primary':'subtle');
       tab.type='button';tab.setAttribute('aria-pressed',String(key===mode));
-      tab.onclick=()=>{projectListMode=key;void loadEditableProjects(navigation);};
+      tab.onclick=()=>{
+        projectListMode=key;
+        void loadEditableProjects(navigation,(mode==='trash')===(key==='trash')?projects:undefined);
+      };
       controls.append(tab);
+    }
+    if(mode==='active'){
+      const filter=node('select');
+      filter.setAttribute('aria-label','Project collection');
+      for(const [key,title] of Object.entries({all:'All projects',local:'Local',github:'GitHub',favorites:'Favorites'}))filter.add(new Option(title,key));
+      filter.value=collectionFilter;
+      filter.onchange=()=>{collectionFilter=filter.value;void loadEditableProjects(navigation,projects);};
+      controls.append(filter);
     }
     const refresh=()=>loadEditableProjects(navigation);
     const removePermanently=targets=>{
@@ -786,9 +801,13 @@ async function loadEditableProjects(navigation){
       const add=(name,action,style)=>{
         const item=node('button',name,style??'subtle');item.type='button';item.onclick=()=>{menu.open=false;action();};actions.append(item);return item;
       };
-      const lifecycle=(action,body)=>projectRequest('/api/studio/project/'+project.id,'POST',{action,...body});
+      const lifecycle=(action,body)=>updateProject(project.id,{action,...body});
       if(mode==='active'){
-        add('Open Project',()=>navigate('edit/project/'+project.id));
+        info.firstChild.replaceWith(Object.assign(node('a',project.name),{href:'#edit/project/'+project.id}));
+        add(favorite(project.id)?'Remove from Favorites':'Add to Favorites',()=>{
+          if(!storage.write('studio-favorite-'+project.id,favorite(project.id)?'0':'1'))return modalError(Error('Browser storage unavailable.'));
+          void loadEditableProjects(navigation,projects);
+        });
         for(const [action,title] of [['rename','Rename Project'],['duplicate','Duplicate Project']]){
           add(title,()=>{
             const label=node('label',undefined,'config-field'),input=node('input');
@@ -818,7 +837,7 @@ async function loadEditableProjects(navigation){
       }else add(project.origin==='linked'?'Delete Local Copy':project.remote?'Delete Local Clone':'Permanently Delete Project',()=>removePermanently([project]),'danger-text');
       menu.append(actions);row.append(info,menu);rows.append(row);
     }
-    if(!shown.length)rows.append(node('p',mode==='trash'?'Trash is empty.':'No '+mode+' projects.'));
+    if(!shown.length)rows.append(node('p',mode==='trash'?'Trash is empty.':mode==='active'&&collectionFilter!=='all'?'No matching projects. Select All projects to see the full list.':'No '+mode+' projects.'));
     area.replaceChildren(node('h3','Editable projects'),controls,rows);
   }catch(error){if(currentView===navigation)area.replaceChildren(node('p',error.message,'danger-text'));}
 }
@@ -856,6 +875,7 @@ $('release').onclick=()=>{
 $('start').disabled=true;
 try{
   config=await get('config');
+  if(config.startLocalSession)await api('settings/session',{}).catch(()=>{});
   if(!savedDraft){$('build-type').value=config.general?.buildType??'full-stack';$('mode').value=config.general?.mode??'professional';}
   syncModelChoices();
   $('connection').textContent='Local runtime online';

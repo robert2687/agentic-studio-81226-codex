@@ -1,3 +1,4 @@
+import { element as node,actionButton as button } from '/src/components/ui/elements.js';
 const labels={
   IDLE:'Idle',QUEUED:'Queued',RUNNING:'Running',WAITING_APPROVAL:'Waiting for approval',
   COMPLETED:'Completed',FAILED:'Failed',CANCELLED:'Cancelled'
@@ -9,18 +10,6 @@ const money=value=>value==null?'—':new Intl.NumberFormat(undefined,{style:'cur
 const clock=value=>value?new Date(value).toLocaleString():'—';
 const localId=()=>crypto.randomUUID();
 
-function node(tag,text,className){
-  const element=document.createElement(tag);
-  if(text!==undefined)element.textContent=text;
-  if(className)element.className=className;
-  return element;
-}
-function button(text,action,style='subtle'){
-  const control=node('button',text,style);
-  control.type='button';
-  control.onclick=()=>action(control);
-  return control;
-}
 function link(text,href){
   const item=node('a',text,'text-link');
   item.href=href;

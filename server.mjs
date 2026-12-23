@@ -277,7 +277,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='GET' && asset) return send(res,200,await readFile(new URL('public/'+asset[0],import.meta.url)),asset[1],appPolicy);
     if(req.method==='GET' && path==='/api/health') return send(res,200,{status:'ok',runtime:'Agentic Studio',...(hostedDomain?{publicHost:hostedDomain}:{}),port:server.address()?.port??port});
-    if(req.method==='GET' && path==='/api/config') return send(res,200,{routing:routing(settings),defaultRoute:settings.profile().defaultModel,general:settings.general(),stages,prompts:promptNames});
+    if(req.method==='GET' && path==='/api/config') return send(res,200,{startLocalSession:!process.env.STUDIO_SETTINGS_PASSWORD&&!settingsApi.authorized(req),routing:routing(settings),defaultRoute:settings.profile().defaultModel,general:settings.general(),stages,prompts:promptNames});
     if(req.method==='GET' && path==='/api/runs') return send(res,200,[...saved.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(run=>publicRun(run)));
     if(req.method==='GET' && path.startsWith('/api/prompts/')) {
       const name=path.split('/').at(-1);

@@ -1,3 +1,4 @@
+import { element as node } from '/src/components/ui/elements.js';
 import { githubSettings } from './github.js';
 
 import { appearance, appearanceDefaults, saveAppearance, validateAppearance } from './appearance.js';
@@ -50,12 +51,6 @@ const statusLabels={connected:'Connected',untested:'Not tested',disabled:'Disabl
 const date=value=>value?new Date(value).toLocaleString():'—';
 const money=value=>value==null?'—':new Intl.NumberFormat(undefined,{style:'currency',currency:'USD',maximumFractionDigits:6}).format(value);
 const count=value=>Number(value??0).toLocaleString();
-const node=(tag,text,className)=>{
-  const element=document.createElement(tag);
-  if(text!==undefined) element.textContent=text;
-  if(className) element.className=className;
-  return element;
-};
 const button=(text,handler,kind='subtle')=>{
   const element=node('button',text,kind);
   element.type='button';
@@ -737,11 +732,19 @@ export function mountSettings(root,onChanged,workspace,integration={}){
   const panels={overview:general,notifications:()=>integration.notificationPreferencesPanel?[integration.notificationPreferencesPanel()]:[],providers,models,agents,routing,security,usage,runtime,integrations,workspace:workspacePanel,appearance:appearancePanel,automation,backup,diagnostics};
   function render(){
     if(!panels[section])section='overview';
-    nav.replaceChildren(...Object.entries(sections).map(([key,[title]])=>{
+    const categories={
+      General:['overview','appearance','workspace','notifications'],
+      'AI and models':['providers','models','routing','usage'],
+      Agents:['agents','automation'],Integrations:['integrations'],
+      Development:['runtime'],Advanced:['security','backup','diagnostics']
+    };
+    nav.replaceChildren(...Object.entries(categories).flatMap(([group,keys])=>[
+      node('strong',group,'settings-group'),...keys.map(key=>{
+      const [title]=sections[key];
       const item=button(title,()=>openSection(key),'config-nav-item');
       if(section===key) item.setAttribute('aria-current','page');
       return item;
-    }));
+    })]));
     const heading=node('div',undefined,'config-heading');
     const [title,subtitle]=sections[section];
     heading.append(node('h2',title),node('p',subtitle));
