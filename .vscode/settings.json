@@ -3,5 +3,11 @@
     "circleci.notifications.mine": true,
     "circleci.languageServer.updatePolicy": "automatic",
     "circleci.notifications.mute": true,
-    "markdown.validate.enabled": true
+    "markdown.validate.enabled": true,
+    "geminicodeassist.verboseLogging": true,
+    "geminicodeassist.inlineSuggestions.nextEditPredictions": true,
+    "geminicodeassist.outlines.automaticOutlineGeneration": true,
+    "geminicodeassist.codeGenerationPaneViewEnabled": true,
+    "geminicodeassist.agentYoloMode": true,
+    "geminicodeassist.agentDebugMode": true
 }
