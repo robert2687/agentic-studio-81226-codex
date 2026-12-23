@@ -54,7 +54,7 @@ const httpErrors={
   413:['invalid','The request exceeded the provider context or payload limit.']
 };
 
-export async function exchange(url, type, {headers={},body,signal,timeout=30000,query}={}) {
+export async function exchange(url, type, {headers={},body,signal,timeout=30000,query,onDelta}={}) {
   const target=new URL(endpoint(type,url));
   if(query) target.search=query;
   const stop=AbortSignal.any([signal ?? new AbortController().signal,AbortSignal.timeout(timeout)]);
@@ -78,10 +78,31 @@ export async function exchange(url, type, {headers={},body,signal,timeout=30000,
         }
         let size=0;
         const chunks=[];
+        const decoder=new TextDecoder();
+        let pending='',accumulated='',last=0;
+        const streaming=onDelta&&/event-stream|ndjson/i.test(response.headers['content-type']??'');
         response.on('data',chunk=>{
           size+=chunk.length;
           if(size>4_000_000) response.destroy(new ProviderError('invalid','The provider response exceeded 4 MB.'));
           else chunks.push(chunk);
+          if(streaming&&size<=4000000){
+            pending+=decoder.decode(chunk,{stream:true});
+            const lines=pending.split(/\r?\n/);
+            pending=lines.pop();
+            for(const line of lines){
+              if(!line.startsWith('data:')&&type!=='ollama')continue;
+              try{
+                const data=JSON.parse(line.replace(/^data:\s*/,''));
+                const part=type==='anthropic'?data.delta?.text:type==='gemini'?textParts(data.candidates?.[0]?.content?.parts):
+                  type==='ollama'?data.message?.content:data.choices?.[0]?.delta?.content;
+                if(typeof part==='string')accumulated+=part;
+              }catch{ /* The final decoder checks the complete response. */ }
+            }
+            if(accumulated&&Date.now()-last>=150){
+              last=Date.now();
+              try{onDelta(accumulated);}catch(error){response.destroy(error);}
+            }
+          }
         });
         response.on('error',reject);
         response.on('end',()=>resolve({type:response.headers['content-type']??'',text:Buffer.concat(chunks).toString('utf8')}));
@@ -166,11 +187,11 @@ function decoded(response,type,streaming) {
   return {text,input,output};
 }
 
-export async function generate(provider,model,secret,config,{system,prompt,images=[],signal}) {
+export async function generate(provider,model,secret,config,{system,prompt,images=[],signal,onDelta,plainText=false}) {
   const base=model.endpoint||provider.base;
   const flags=model.capabilities;
   const stream=flags.includes('streaming') && config.streaming===true;
-  const json=flags.includes('json') && config.json===true;
+  const json=!plainText && flags.includes('json') && config.json===true;
   const sample=flags.includes('sampling') && model.type!=='reasoning';
   const sampling={...(sample && config.temperature!==undefined?{temperature:config.temperature}:{}),
     ...(sample && config.top_p!==undefined?{top_p:config.top_p}:{})};
@@ -202,7 +223,7 @@ export async function generate(provider,model,secret,config,{system,prompt,image
         ...Object.fromEntries(['frequency_penalty','presence_penalty','seed'].filter(key=>config[key]!==undefined && flags.includes(key==='seed'?'seed':'penalties')).map(key=>[key,config[key]]))};
   }
   const response=await exchange(url,provider.type,{headers:auth(provider,secret),body,signal,timeout:config.timeout,
-    query:provider.type==='gemini' && stream?'alt=sse':undefined});
+    onDelta:stream?onDelta:undefined,query:provider.type==='gemini' && stream?'alt=sse':undefined});
   return decoded(response,provider.type,stream);
 }
 

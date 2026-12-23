@@ -1,3 +1,4 @@
+import {workerCall} from '../quality/worker-client.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -34,7 +35,7 @@ const buildCommand=[
   'node -e "$STUDIO_EXPORT"'
 ].join(' && ');
 
-export function createVitePreview(sourceControl){
+export function createVitePreview(sourceControl,socket){
   const active=new Set(),artifacts=new Map();
   async function build(project,signal){
     if(active.size>=2||active.has(project))throw Error('Wait for a running preview build to finish.');
@@ -45,6 +46,19 @@ export function createVitePreview(sourceControl){
     try{
       const snapshot=await sourceControl.captureTestSource(project,path=>editableName(path)&&!/(^|\/)(?:node_modules|dist|\.jules|\.github)\//i.test(path)&&
         !/(^|\/)\.env(?:\.|$)/i.test(path));
+      if(socket){
+        const {assets}=await workerCall(socket,'vite',{files:snapshot.files,signal});
+        const files=new Map();
+        for(const [name,value] of assets){
+          const ext=name.split('.').at(-1);
+          if(!artifact.test(name)||!Object.hasOwn(types,ext))throw Error('Invalid preview asset.');
+          files.set(name,{body:Buffer.from(value,'base64'),type:types[ext]});
+        }
+        if(!files.has('index.html'))throw Error('Missing preview entry.');
+        artifacts.set(token,files);
+        if(artifacts.size>8)artifacts.delete(artifacts.keys().next().value);
+        return {url:'/api/editor/vite-preview/'+token+'/index.html'};
+      }
       const manifest=snapshot.files.get('package.json'),lock=snapshot.files.get('package-lock.json');
       if(!manifest||!lock)throw Error('Isolated Vite preview requires package.json and package-lock.json.');
       const config=JSON.parse(manifest),locked=JSON.parse(lock);
@@ -117,5 +131,5 @@ export function createVitePreview(sourceControl){
       active.delete(project);
     }
   }
-  return {build,isBuilding:project=>active.has(project),asset:(token,path)=>artifacts.get(token)?.get(path)};
+  return {build,exportAssets:url=>Array.from(artifacts.get(url.split('/').at(-2)),([name,file])=>[name,file.body.toString('base64')]),isBuilding:project=>active.has(project),asset:(token,path)=>artifacts.get(token)?.get(path)};
 }

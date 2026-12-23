@@ -220,3 +220,7 @@ body[data-interface=simple] .composer-footer{flex-wrap:wrap}
 .assistant-context button[hidden]{display:none}
 .assistant-context.assistant-expanded[open]{position:fixed;inset:8vh 3vw auto auto;width:min(520px,94vw);max-height:84vh;overflow:auto;resize:both;padding:16px;background:var(--bg);z-index:90;box-shadow:0 12px 48px #0005}
 .assistant-thread article:is([data-role=editor],[data-role=tests],[data-role=build]){border-left:3px solid currentColor;padding-left:9px}
+.assistant-context .copilot-live,.assistant-context details pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:34vh;overflow:auto;font-size:13px}
+.assistant-context .copilot-live:not(:empty){border-inline-start:3px solid #a78bfa;padding:8px}
+.assistant-context details{min-width:0;overflow-wrap:anywhere}
+.assistant-context :is(input:not([type=checkbox]),textarea,select){min-width:0;max-width:100%;width:100%}

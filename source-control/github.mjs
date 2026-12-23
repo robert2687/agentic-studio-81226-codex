@@ -108,6 +108,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
   const filename=join(dir,'github.sqlite');
   const db=new DatabaseSync(filename);
   await chmod(filename,0o600);
+  const columns=db.prepare('PRAGMA table_info(assistant_messages)').all().map(row=>row.name);
   try{migrate(db,'GitHub and editor',[`
     CREATE TABLE IF NOT EXISTS github_accounts (id TEXT PRIMARY KEY, profile TEXT NOT NULL, credential TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS git_projects (id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -116,6 +117,18 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
     CREATE TABLE IF NOT EXISTS editor_history (project TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(project, seq));
     CREATE TABLE IF NOT EXISTS editor_cursor (project TEXT PRIMARY KEY, seq INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS editor_snapshots (project TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, created TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(project,id));
+  `,`
+    CREATE TABLE IF NOT EXISTS assistant_messages(project TEXT NOT NULL,role TEXT NOT NULL,content TEXT NOT NULL,created TEXT NOT NULL);
+    ${columns.includes('conversation')?'':"ALTER TABLE assistant_messages ADD COLUMN conversation TEXT NOT NULL DEFAULT 'main';"}
+    ${columns.includes('execution')?'':'ALTER TABLE assistant_messages ADD COLUMN execution TEXT;'}
+    CREATE INDEX IF NOT EXISTS assistant_history ON assistant_messages(project,conversation,created);
+    CREATE TABLE IF NOT EXISTS assistant_threads(project TEXT, id TEXT, title TEXT NOT NULL, created INTEGER, updated INTEGER, PRIMARY KEY(project,id));
+    CREATE TABLE IF NOT EXISTS assistant_jobs(id TEXT PRIMARY KEY,project TEXT,conversation TEXT,owner TEXT,tool TEXT,mode TEXT,model TEXT,status TEXT,created INTEGER,updated INTEGER,error TEXT,proposal TEXT,summary TEXT);
+    CREATE INDEX IF NOT EXISTS assistant_project_jobs ON assistant_jobs(project,conversation,created);
+    CREATE TABLE IF NOT EXISTS assistant_events(seq INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,job TEXT,event TEXT,data TEXT);
+    CREATE INDEX IF NOT EXISTS assistant_job_events ON assistant_events(project,job,seq);
+    CREATE INDEX IF NOT EXISTS assistant_owner ON assistant_jobs(owner,project,created);
+    CREATE INDEX IF NOT EXISTS assistant_approval ON assistant_jobs(project,proposal);
   `]);}catch(error){db.close();throw error;}
   const key=credentialKey(),authorizations=new Map(),refreshing=new Map(),locks=new Set();
   const repositoryIndex=new Map();
@@ -495,7 +508,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
         catch{throw new GitHubError(500,'Could not remove local project files. Check folder permissions and retry permanent deletion.');}
         db.exec('BEGIN IMMEDIATE');
         try{
-          for(const table of ['editor_history','editor_cursor','editor_snapshots','assistant_messages'])db.prepare('DELETE FROM '+table+' WHERE project=?').run(id);
+          for(const table of ['editor_history','editor_cursor','editor_snapshots','assistant_messages','assistant_threads','assistant_jobs','assistant_events'])db.prepare('DELETE FROM '+table+' WHERE project=?').run(id);
           db.prepare('DELETE FROM git_projects WHERE id=?').run(id);
           db.exec('COMMIT');
         }catch(error){db.exec('ROLLBACK');throw error;}

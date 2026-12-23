@@ -1,5 +1,5 @@
 import { createAssistant } from './assistant.mjs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { editableName, requireEditable, validateFile, formatFile, renderWorkingPreview } from './validation.mjs';
 import { scanPatch } from '../source-control/publish.mjs';
 import { fileList, workspaceFile, writeWorkspaceFile, removeWorkspaceFile } from '../source-control/git.mjs';
@@ -256,10 +256,14 @@ export function createEditor({db,getProject,projectPath,exclusive,settings,dupli
   function registerProposal(id,changes,model,{analysis='',quality=false}={}){
     if(!changes.length)return {changes:[],model,analysis};
     const now=Date.now();
-    for(const [key,record] of proposals)if(record.expires<now)proposals.delete(key);
-    if(proposals.size>=24)proposals.delete(proposals.keys().next().value);
+    for(const [key,record] of proposals)if(!record.applying&&record.expires<now){
+      proposals.delete(key);
+      assistant.jobs.decide(record.id,key,'CANCELLED','Expired');
+    }
+    if(proposals.size>=24)throw Error('Review pending proposals first.');
     const proposal=randomUUID();
-    proposals.set(proposal,{id,changes,quality,expires:now+30*60_000});
+    for(const change of changes)change.originalHash=change.before===null?null:createHash('sha256').update(change.before).digest('hex');
+    proposals.set(proposal,{id,changes,quality,expires:now+30*60_000,conversation:assistant.jobs.current().conversation??'main'});
     return {proposal,changes,model,analysis};
   }
   async function applyProposal(id,body,{quality=false}={}){
@@ -267,25 +271,36 @@ export function createEditor({db,getProject,projectPath,exclusive,settings,dupli
     return exclusive(id,async()=>{
       const item=proposals.get(body.proposal);
       if(!item||item.id!==id||item.quality!==quality||item.expires<Date.now())throw Error('The proposal expired. Request a new edit.');
+      if(assistant.jobs.current().conversation&&item.conversation!==assistant.jobs.current().conversation)throw Error('Proposal belongs to another conversation.');
       for(const change of item.changes){
         if(await read(id,change.path)!==change.before)throw Object.assign(Error('Source changed after review. Request a new proposal.'),{status:409});
         const issues=await validateFile(change.path,change.after);
         if(issues.some(issue=>issue.severity==='error'))throw Error('The proposed change failed validation.');
       }
-      const backup=await snapshotCurrent(id,{title:quality?'Before approved QA change':'Before approved AI edit'});
-      const result=await commit(id,item.changes,quality?'Apply approved QA change':'Apply approved AI edit');
-      proposals.delete(body.proposal);
-      const checks=[];
-      for(const change of item.changes){
-        const saved=await mustRead(id,change.path);
-        const issues=await validateFile(change.path,saved);
-        const supported=/\.(?:html|css|json|[cm]?js|jsx|tsx?)$/i.test(change.path);
-        checks.push({path:change.path,matched:saved===change.after,supported,issues});
+      if(!proposals.has(body.proposal)||item.expires<Date.now())throw Error('Proposal no longer available.');
+      item.applying=true;
+      assistant.jobs.decide(id,body.proposal,'VALIDATING');
+      try{
+        const backup=await snapshotCurrent(id,{title:quality?'Before approved QA change':'Before approved AI edit'});
+        const result=await commit(id,item.changes,quality?'Apply approved QA change':'Apply approved AI edit');
+        proposals.delete(body.proposal);
+        const checks=[];
+        for(const change of item.changes){
+          const saved=await mustRead(id,change.path);
+          const issues=await validateFile(change.path,saved);
+          const supported=/\.(?:html|css|json|[cm]?js|jsx|tsx?)$/i.test(change.path);
+          checks.push({path:change.path,matched:saved===change.after,supported,issues});
+        }
+        const report=checks.map(check=>check.path+' · '+(!check.matched?'source changed after save':
+          !check.supported?'saved, no validator':check.issues.length?check.issues.map(i=>i.message).join(', '):'editor validation passed')).join('\n');
+        assistant.record(id,'editor','Saved '+result.changed.join(', ')+'. Snapshot '+backup.id+'. Build and tests not run by this edit.\n'+report,item.conversation);
+        assistant.jobs.decide(id,body.proposal,'COMPLETED',report);
+        return {...result,snapshot:backup.id,checks,report};
+      }catch(error){
+        proposals.delete(body.proposal);
+        assistant.jobs.decide(id,body.proposal,'FAILED',error.message);
+        throw error;
       }
-      const report=checks.map(check=>check.path+' · '+(!check.matched?'source changed after save':
-        !check.supported?'saved, no validator':check.issues.length?check.issues.map(i=>i.message).join(', '):'editor validation passed')).join('\n');
-      assistant.record(id,'editor','Saved '+result.changed.join(', ')+'. Snapshot '+backup.id+'. Build and tests not run by this edit.\n'+report);
-      return {...result,snapshot:backup.id,checks,report};
     });
   }
   async function preview(id,entry,visual){
@@ -295,13 +310,20 @@ export function createEditor({db,getProject,projectPath,exclusive,settings,dupli
     return renderWorkingPreview(path,name=>mustRead(id,name),{visual,files:new Set(meta.files),fullStack:runInfo(meta.project.run??meta.project.editorSourceRun)?.buildType==='full-stack'||meta.files.includes('schema.json')&&meta.files.includes('data.mjs')});
   }
   const assistant=createAssistant({db,settings,describe,read,proposalInput,propose});
+  async function inspectProposal(id,key){
+    const item=proposals.get(key);
+    if(item?.id!==id||item.quality||item.expires<Date.now()||item.conversation!==(assistant.jobs.current().conversation??'main'))throw Error('Proposal unavailable.');
+    for(const change of item.changes)if(await read(id,change.path)!==change.before)throw Error('Source changed after review.');
+    return item.changes;
+  }
   function rejectProposal(id,key){
     cwd(id);
-    if(proposals.get(key)?.id!==id)throw Error('Proposal unavailable.');
+    if(proposals.get(key)?.id!==id||proposals.get(key).applying||assistant.jobs.current().conversation&&proposals.get(key).conversation!==assistant.jobs.current().conversation)throw Error('Proposal unavailable.');
     proposals.delete(key);
+    assistant.jobs.decide(id,key,'CANCELLED','Rejected');
     return {rejected:true};
   }
-  return {assistant,rejectProposal,describe,read:mustRead,readOptional:read,format:(id,body)=>{cwd(id);return formatFile(body.path,body.contents);},
+  return {assistant,inspectProposal,rejectProposal,describe,read:mustRead,readOptional:read,format:(id,body)=>{cwd(id);return formatFile(body.path,body.contents);},
     validate:(id,body)=>{cwd(id);checkContent(body.contents);if(typeof body.contents!=='string')throw Error('Choose a text file.');return validateFile(requireEditable(body.path),body.contents);},
     save,undo:id=>changeHistory(id,false),redo:id=>changeHistory(id,true),createSnapshot,snapshotChanges,restore,propose,proposeTest,applyProposal,preview,
     openRun:async(id,open)=>{

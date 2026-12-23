@@ -66,7 +66,8 @@ export function createQuality(filename,{sourceControl,runner,findRelease,runAuto
       const message=[run.status+' · '+run.id,run.error,JSON.stringify(run.summary),
         ...run.cases.filter(item=>item.error).map(item=>item.name+' · '+item.error),
         ...run.tests,...run.logs].filter(Boolean).join('\n');
-      sourceControl.editor.assistant?.record(run.project,'tests',message);
+      if(run.assistantJob)sourceControl.editor.assistant.jobs.testResult(run);
+      sourceControl.editor.assistant?.record(run.project,'tests',message,run.conversation,run.assistantJob);
     }
     if(['PASSED','FAILED'].includes(run.status))notify({type:run.status==='PASSED'?'TASK_COMPLETED':'TASK_FAILED',
       key:run.id,resource:'tests',resourceId:run.id,project:run.project});
@@ -106,7 +107,7 @@ export function createQuality(filename,{sourceControl,runner,findRelease,runAuto
       selected=[...new Set(body.tests??names)];
       if(!selected.length||selected.length>150)throw invalid('Select between one and 150 discovered test files.');
     }
-    const run=save({id:randomUUID(),project:id,release:releaseMode?release:null,mode:releaseMode?'release':'project',status:'QUEUED',
+    const run=save({id:randomUUID(),project:id,conversation:sourceControl.editor.assistant?.jobs?.current()?.conversation,assistantJob:sourceControl.editor.assistant?.jobs?.current()?.id,release:releaseMode?release:null,mode:releaseMode?'release':'project',status:'QUEUED',
       tests:selected,coverageRequested:body.coverage===true,created:timestamp(),summary:null,coverage:null,cases:[],logs:[]});
     schedule();
     return run;

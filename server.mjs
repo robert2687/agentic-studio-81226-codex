@@ -1,3 +1,4 @@
+import {remoteRunner} from './quality/worker-client.mjs';
 import { searchRoutes } from './src/services/workspace/search-routes.mjs';
 import { createNotifications } from './src/services/workspace/notifications.mjs';
 import { workspaceSettings } from './src/services/workspace/settings.mjs';
@@ -61,7 +62,7 @@ const runAutomation=releaseWorkflows({findRun:id=>saved.get(id),checkRelease:ins
 const settingsApi=settingsRoutes(settings,send,readJsonObject,{runAutomation});
 const sourceControl=await createSourceControl({dir:fileURLToPath(dir),buildFiles:id=>{const run=saved.get(id);return run?.status==='completed'?run.files:null;},settings,runInfo:id=>saved.get(id),notify});
 const workspaceApi=workspaceRoutes({authorized:settingsApi.authorized,notifications,profiles,settings,sourceControl});
-const editorApi=editorRoutes(sourceControl,{memory:(scope,documents)=>library.action({action:'preview',scope,documents,budget:8000}),authorized:settingsApi.authorized,send,readBody:readJsonObject});
+const editorApi=editorRoutes(sourceControl,{quality:()=>quality,memory:(scope,documents)=>library.action({action:'preview',scope,documents,budget:8000}),authorized:settingsApi.authorized,send,readBody:readJsonObject});
 const githubApi=sourceControlRoutes(sourceControl,{authorized:settingsApi.authorized,send,readBody:readJsonObject});
 for(const name of (await readdir(dir)).filter(name=>/^[\da-f-]{36}\.json$/.test(name))) {
   try {
@@ -122,7 +123,8 @@ async function startBuild(details,parentSignal){
 }
 
 const qualityFile=fileURLToPath(new URL('quality.sqlite',dir));
-const quality=createQuality(qualityFile,{sourceControl,runner:dockerRunner(),findRelease:id=>saved.get(id),runAutomation,models:settings.choices,notify});
+const runner=process.env.STUDIO_WORKER_SOCKET?remoteRunner(process.env.STUDIO_WORKER_SOCKET):dockerRunner();
+const quality=createQuality(qualityFile,{sourceControl,runner,findRelease:id=>saved.get(id),runAutomation,models:settings.choices,notify});
 await chmod(qualityFile,0o600);
 function recordQuality(event){
   try{quality.record(event);}
@@ -276,6 +278,10 @@ const server=http.createServer(async(req,res)=>{
       return send(res,200,await readFile(new URL('.'+path,import.meta.url)),path.endsWith('.css')?'text/css':'text/javascript',appPolicy);
     }
     if(req.method==='GET' && asset) return send(res,200,await readFile(new URL('public/'+asset[0],import.meta.url)),asset[1],appPolicy);
+    if(req.method==='GET'&&path==='/api/ready'){
+      const ready=process.env.STUDIO_WORKER_SOCKET?(await runner.status().catch(()=>({available:false}))).available:true;
+      return send(res,ready?200:503,{ready});
+    }
     if(req.method==='GET' && path==='/api/health') return send(res,200,{status:'ok',runtime:'Agentic Studio',...(hostedDomain?{publicHost:hostedDomain}:{}),port:server.address()?.port??port});
     if(req.method==='GET' && path==='/api/config') return send(res,200,{startLocalSession:!process.env.STUDIO_SETTINGS_PASSWORD&&!settingsApi.authorized(req),routing:routing(settings),defaultRoute:settings.profile().defaultModel,general:settings.general(),stages,prompts:promptNames});
     if(req.method==='GET' && path==='/api/runs') return send(res,200,[...saved.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(run=>publicRun(run)));
@@ -315,4 +321,12 @@ const server=http.createServer(async(req,res)=>{
     if(!res.headersSent && !res.destroyed) sendProblem(res,error);
   }
 });
-server.listen(port,'127.0.0.1',()=>console.log('Agentic Studio running at http://127.0.0.1:'+server.address().port));
+const containerMode=process.env.STUDIO_CONTAINER==='1';
+if(containerMode&&!process.env.STUDIO_SETTINGS_PASSWORD)throw Error('Set a Studio password before starting the API container.');
+for(const event of ['SIGINT','SIGTERM'])process.once(event,()=>{
+  server.close();
+  sourceControl.editor.assistant.jobs.shutdown();
+  for(const controller of active.values())controller.abort();
+  quality.close();
+});
+server.listen(port,containerMode?'0.0.0.0':'127.0.0.1',()=>console.log('Agentic Studio running at http://127.0.0.1:'+server.address().port));

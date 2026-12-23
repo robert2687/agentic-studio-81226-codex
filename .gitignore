@@ -18,3 +18,5 @@ node_modules/
 *.tfvars
 *.tfvars.json
 *.tfplan
+
+.studio-worker/

@@ -43,7 +43,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
   let active='',openTabs=[],project,mode='code',selection='',viewport='desktop',entry='',sequence=0;
   let editorText,previewFrame,refreshToken=0,visualRequest=0,busy=false;
   let issues=[],runtime=[],filter='';
-  let intent='ask',task,lastResult='',testEvidence='';
+  let conversation='main',intent='ask',task,lastResult='',testEvidence='';
   let aiPaths=new Set(),aiInstruction='',aiModel='',proposal=null;
   let versionChoice='',snapshotChoice='';
   const path=verb=>'projects/'+project.project.id+(verb?'/'+verb:'');
@@ -93,7 +93,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     }
     if(busy&&project){openProject('project',project.project.id);return;}
     if(dirty()&&!window.confirm('Open another project and discard unsaved editor changes?')){openProject('project',project.project.id);return;}
-    intent='ask';lastResult='';testEvidence='';
+    conversation='main';intent='ask';lastResult='';testEvidence='';
     documents.clear();
     project=null;
     area.title.textContent='Edit Application';
@@ -276,7 +276,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     const assistant=make('details',undefined,'assistant-context');
     assistant.open=assistantOpen||mode==='ai';
     assistant.ontoggle=()=>{if(assistant.isConnected){assistantOpen=assistant.open;remember();}};
-    assistant.append(make('summary','AI Assistant'));
+    assistant.append(make('summary','Studio Copilot · AI Assistant'));
     area.files.prepend(assistant);
     const fillAssistant=()=>{
       if(assistant.open&&!assistant.querySelector('textarea'))renderAI(assistant);
@@ -492,9 +492,11 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     const here=()=>project?.project.id===id;
     const base=path();
     const modePicker=options([['ask','Ask · read only'],['edit','Edit · propose diff'],['agent','Agent · plan and edit']],intent);
-    modePicker.onchange=()=>{intent=modePicker.value;};
-    const model=options([['agent','Agent routing'],...modelChoices()],aiModel||'agent');
-    model.onchange=()=>{aiModel=model.value;};
+
+    const configured=modelChoices();
+    const model=options([['agent','Agent routing'],...configured],aiModel||configured[0]?.[0]||'agent');
+    if(!configured.length)host.append(make('p','No generation model is enabled. Project tools remain available.'),button('Configure AI model',openSettings));
+    model.onchange=()=>{aiModel=model.value;approved.checked=false;};
     const instruction=make('textarea');instruction.value=aiInstruction;instruction.rows=4;
     instruction.placeholder='Ask about this project or describe a change';
     instruction.oninput=()=>{aiInstruction=instruction.value;};
@@ -530,10 +532,112 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       }
       thread.scrollTop=thread.scrollHeight;
     };
-    const reload=async()=>{
-      const messages=await request(base+'/conversation');
-      if(here()&&host.isConnected)show(messages);
+    const history=make('details');
+    const activityList=make('div');
+    const conversationList=make('div');
+    const filterHistory=input('','search');
+    filterHistory.placeholder='Search conversations';
+    filterHistory.setAttribute('aria-label','Search conversations');
+    const currentThread=make('summary','Conversations');
+    const connection=make('small','Connecting…');
+    const live=make('div',undefined,'copilot-live');
+    let lastBuildFailed=false;
+    live.setAttribute('aria-live','polite');
+    const changeThread=next=>{
+      if(busy||proposal?.proposal){status('Finish the pending task before switching conversations.',true);return;}
+      conversation=next;lastResult='';aiInstruction='';testEvidence='';render();
     };
+    const manage=async operation=>{
+      if(busy||proposal?.proposal)return status('Finish the pending task first.',true);
+      const title=operation==='delete'?'':window.prompt('Conversation title');
+      if(operation==='delete'?!window.confirm('Delete this conversation? Execution audit metadata is retained.'):!title)return;
+      try{
+        const result=await request(base+'/threads','POST',{id:conversation,operation,title});
+        if(here())changeThread(result.id);
+      }catch(error){status(error.message,true);}
+    };
+    history.append(currentThread,filterHistory,row(button('New',()=>manage('new')),button('Rename',()=>manage('rename')),
+      button('Delete',()=>manage('delete'))),conversationList,make('h4','Recent activity'),activityList);
+    const reload=async()=>{
+      const key=conversation;
+      const params='?conversation='+encodeURIComponent(key);
+      const [messages,threads,jobs]=await Promise.all([request(base+'/conversation'+params),
+        request(base+'/threads'+params+'&query='+encodeURIComponent(filterHistory.value)),request(base+'/executions'+params)]);
+      if(!here()||!host.isConnected||key!==conversation)return;
+      connection.textContent='Studio connected';
+      show(messages);
+      lastBuildFailed=messages.findLast(item=>item.role==='build')?.content.startsWith('Build failed:')??false;
+      conversationList.replaceChildren();
+      for(const item of threads.items){
+        if(item.id===key)currentThread.textContent='History · '+item.title;
+        conversationList.append(button(item.title,()=>changeThread(item.id)));
+      }
+      activityList.replaceChildren();
+      for(const job of jobs.slice(0,12)){
+        const line=make('p',job.tool+' · '+job.status+' · '+new Date(job.created).toLocaleTimeString()+'\n'+(job.error||job.summary||''));
+        line.title=job.id;
+        if(job.status==='WAITING_APPROVAL'&&!proposal)line.append(button('Review changes',c=>handle(c,async()=>{
+          const result=await tool('editor.validate_patch',{proposal:job.proposal});
+          proposal={...result,proposal:job.proposal,model:job.model};switchMode('ai');
+        })));
+        if(['RUNNING','PLANNING'].includes(job.status)&&['assistant.ask','editor.propose_patch','build.start'].includes(job.tool))
+          line.append(button('Cancel',async()=>{try{await request(base+'/cancel','POST',{id:job.id});await reload();}catch(e){status(e.message,true);}}));
+        if(job.tool==='tests.run'&&job.status==='RUNNING'&&job.summary)line.append(button('Stop tests',c=>handle(c,async()=>{
+          await tool('tests.cancel',{id:job.summary});await reload();
+        })));
+        activityList.append(line);
+      }
+    };
+    filterHistory.onsearch=()=>reload().catch(e=>status(e.message,true));
+    filterHistory.onkeydown=e=>{if(e.key==='Enter')reload().catch(err=>status(err.message,true));};
+    const tool=async(name,args={},work)=>{
+      const execution=crypto.randomUUID();
+      const payload={execution,conversation,mode:intent,tool:name,args,confirm:true};
+      if(work)work.execution=execution;
+      let events;
+      const timer=setTimeout(()=>{
+        events=new EventSource('/api/editor/'+base+'/events?id='+execution);
+        events.onmessage=event=>{
+          const data=JSON.parse(event.data);
+          if(data.event==='message.delta')live.textContent=data.text;
+          if(data.event==='execution.status')activity.textContent=name+' · '+data.status;
+          if(['execution.completed','execution.failed','execution.cancelled','approval.required'].includes(data.event))events.close();
+        };
+      },350);
+      try{return await request(base+'/tool','POST',payload);}
+      finally{clearTimeout(timer);events?.close();live.textContent='';if(work)work.execution=null;}
+    };
+    const contextTools=make('details');
+    const query=input('','search');
+    query.setAttribute('aria-label','Search saved source');
+    const output=make('pre');
+    const inspect=(name,args={})=>handle(null,async()=>{
+      const result=await tool(name,args);
+      delete result.execution;
+      output.textContent=JSON.stringify(result,null,2);
+      await reload();
+    });
+    const shareDiff=input('','checkbox');
+    const gitAction=(action,args)=>handle(null,async()=>{
+      if(dirty())throw Error('Save unsaved files before Git operations.');
+      if(intent!=='agent')throw Error('Choose Agent mode for Git changes.');
+      if(!window.confirm('Approve '+action+' in '+project.project.name+'?\n'+JSON.stringify(args,null,2)))return;
+      const result=await tool(action,args);
+      output.textContent=JSON.stringify(result,null,2);
+      if(action==='git.pull')await refresh([...documents.keys()]);
+      else await reload();
+    });
+    const gitActions=make('details');
+    gitActions.append(make('summary','Git actions · Agent mode'),row(
+      button('Create branch',()=>{const name=window.prompt('New branch name');if(name)gitAction('git.create_branch',{name});}),
+      button('Stage active file',()=>gitAction('git.stage',{paths:[active]})),
+      button('Commit staged files',()=>{const message=window.prompt('Commit all staged changes with this message');if(message)gitAction('git.commit',{message});}),
+      button('Fetch',()=>gitAction('git.fetch',{})),button('Pull',()=>gitAction('git.pull',{}))));
+    shareDiff.onchange=()=>{approved.checked=false;};
+    contextTools.append(make('summary','Project and Git tools'),field('Search saved source',query),
+      row(button('Search',()=>inspect('project.search',{query:query.value})),button('Dependencies',()=>inspect('project.get_dependencies')),
+        button('Git status',()=>inspect('git.status')),button('Diff',()=>inspect('git.diff')),button('PR outline',()=>inspect('git.prepare_pull_request'))),
+      field('Share unstaged diff with next message',shareDiff),gitActions,output);
     const approved=input('','checkbox');
     const files=make('div',undefined,'application-file-list');
     if(!aiPaths.size&&active)aiPaths.add(active);
@@ -566,7 +670,8 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     const stop=button('Stop task',async()=>{
       if(!task||task.id!==id)return;
       try{
-        if(task.run)await quality('runs/'+task.run+'/stop',{});
+        if(task.run)await tool('tests.cancel',{id:task.run});
+        else if(task.execution)await request(base+'/cancel','POST',{id:task.execution});
         else task.controller.abort();
       }catch(error){status(error.message,true);}
     });
@@ -576,6 +681,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     };
     const run=(control,label,operation)=>handle(control,async()=>{
       if(dirty())throw Error('Save or discard unsaved changes before continuing.');
+      modePicker.disabled=true;
       const currentTask={id,label,controller:new AbortController()};
       task=currentTask;monitor();
       try{await operation(currentTask);}
@@ -583,18 +689,19 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
         if(here())lastResult=error.name==='AbortError'?'Request stopped.':error.message;
         throw error;
       }finally{
-        task=null;
+        task=null;modePicker.disabled=false;
         if(here()){monitor();await reload();}
       }
     });
     const submit=control=>run(control,'Waiting for '+modePicker.selectedOptions[0].textContent,async work=>{
       if(!approved.checked)throw Error('Confirm sharing the selected context first.');
       if(proposal?.proposal&&intent!=='ask')throw Error('Apply or reject the pending proposal first.');
-      const body={mode:intent,create:intent==='ask'?'':create.value.trim(),documents:[...documentsToSend.values()],model:model.value,instruction:instruction.value,paths:[...aiPaths],active,confirm:true,
+      const body={includeDiff:shareDiff.checked,create:intent==='ask'?'':create.value.trim(),documents:[...documentsToSend.values()],model:model.value,instruction:instruction.value,paths:[...aiPaths],active,
         component:mode==='visual'?selection:undefined,start:editorText?.selectionStart,end:editorText?.selectionEnd,
         diagnostics:[testEvidence,...runtime,...issues.map(i=>i.path+': '+i.message)].join('\n').slice(0,3500)};
       approved.checked=false;
-      const result=await request(base+'/chat','POST',body,work.controller.signal);
+      shareDiff.checked=false;
+      const result=await tool(intent==='ask'?'assistant.ask':'editor.propose_patch',body,work);
       if(!here())return;
       lastResult=result.model+' · '+(result.proposal?'Waiting for approval':'No files changed');
       show(result.messages);
@@ -611,7 +718,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       const names=found.tests.map(t=>t.path);
       if(!names.length)throw Error('No supported tests discovered.');
       if(!here()||work.controller.signal.aborted||!window.confirm('Run these tests in isolated Docker?\n'+names.join('\n')))return;
-      let result=await quality('projects/'+id+'/run',{confirm:true,tests:names});
+      let result=await tool('tests.run',{tests:names},work);
       work.run=result.id;
       if(work.controller.signal.aborted)await quality('runs/'+work.run+'/stop',{});
       while(['QUEUED','RUNNING'].includes(result.status)){
@@ -624,23 +731,48 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
         ...result.cases.map(item=>item.name+' · '+(item.error||item.status||(item.skipped?'skipped':item.passed?'passed':'not passed'))),...result.logs].filter(Boolean).join('\n');
       lastResult=testEvidence;monitor();
     }));
+    tests.dataset.copilotTests='';
     const build=button('Build Vite',c=>{
       if(!window.confirm('Install locked npm dependencies without scripts and run the offline Vite build in Docker?'))return;
       return run(c,'Building Vite preview…',async work=>{
-        const result=await request(base+'/vite-build','POST',{confirm:true},work.controller.signal);
+        const result=await tool('build.start',{},work);
         if(here()){builtPreviews.set(id,result.url);lastResult='Vite preview built. Tests not run.';switchMode('preview');}
       });
     });
-    host.append(make('strong',project.project.name),expand,thread,activity,stop,field('Mode',modePicker),field('Model',model),
-      field('Message',instruction),picker,field('Share saved selections, project paths, Git status, recent chat and diagnostics with the model',approved),
-      row(button('Send',submit,'primary'),button('Retry',submit),button('Clear chat',c=>handle(c,async()=>{
+    build.dataset.copilotBuild='';
+    const previewAction=action=>handle(null,async()=>{
+      const result=await tool('preview.'+action);
+      if(action==='stop'){builtPreviews.delete(id);pausePreview();status('Preview stopped.');}
+      else{
+        entry=result.entry;refreshToken++;
+        builtPreviews.set(id,'/api/editor/'+base+'/managed-preview?token='+encodeURIComponent(result.token));
+        switchMode('preview');
+      }
+    });
+    instruction.onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();submit(null);}};
+    const docs=button('Project guide',()=>{
+      instruction.value=aiInstruction='Use the selected documentation and manifests to explain setup, environment variables, build and test commands with citations. Mark unverified steps.';
+      picker.open=true;approved.checked=false;instruction.focus();
+    });
+    const diagnose=button('Diagnose',()=>{
+      instruction.value=aiInstruction='Analyze the latest build, test and runtime errors. Cite evidence and affected files. Propose a minimal fix and explain how to verify it.';
+      instruction.focus();
+    });
+    host.append(make('strong',project.project.name),connection,expand,history,thread,live,activity,stop,field('Mode',modePicker),field('Model',model),
+      field('Message',instruction),picker,contextTools,field('Share saved selections, project paths, Git status, recent chat and diagnostics with the model',approved),
+      row(button('Send',submit,'primary'),button('Retry',submit),diagnose,docs,button('Clear chat',c=>handle(c,async()=>{
         if(window.confirm('Clear saved conversation and assistant build messages for this project?')){
-          await request(base+'/clear-chat','POST',{});await reload();
+          await request(base+'/clear-chat','POST',{conversation});await reload();
         }
-      }))),row(build,tests,button('Preview',()=>switchMode('preview')),button('Stop preview',pausePreview),
+      }))),row(build,tests,button('Preview',()=>previewAction('start')),button('Restart preview',()=>previewAction('restart')),button('Stop preview',()=>previewAction('stop')),
         button('Git changes',()=>openSourceControl(id))));
-    monitor();
-    reload().catch(error=>{activity.textContent=error.message;});
+    const processControls=[build,tests,...[...host.querySelectorAll('button')].filter(el=>['Preview','Restart preview','Stop preview'].includes(el.textContent))];
+    const permissions=()=>{
+      for(const control of processControls){control.disabled=intent!=='agent';control.title=intent!=='agent'?'Choose Agent mode to run processes':'';}
+    };
+    modePicker.onchange=()=>{intent=modePicker.value;approved.checked=false;permissions();};
+    permissions();monitor();
+    reload().catch(error=>{connection.textContent='Unavailable';activity.textContent=error.message;});
     if(mode!=='ai'){
       if(proposal?.changes.length)host.append(button('Review proposal',()=>switchMode('ai')));
       return;
@@ -652,13 +784,17 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
         row(button('Apply approved changes',control=>handle(control,async()=>{
           if(dirty())throw Error('Save or discard unsaved edits before applying.');
           if(pending.changes.some(change=>!change.patch.startsWith('diff --git ')))throw Error('Cannot apply a diff too large to inspect. Request smaller edits.');
-          const result=await request(base+'/apply-proposal','POST',{proposal:pending.proposal,confirm:true});
+          const rerun=intent==='agent';
+          const result=await tool('editor.apply_patch',{proposal:pending.proposal});
           if(!here())return;
           issues=pending.changes.flatMap(change=>change.issues??[]);proposal=null;
           lastResult=result.report+'\nBuild and tests not run.';
           mode='code';await refresh(result.changed);status(lastResult);
+          if(rerun&&here())setTimeout(()=>{
+            if(here()&&intent==='agent')area.files.querySelector(lastBuildFailed?'[data-copilot-build]':'[data-copilot-tests]')?.click();
+          },0);
         }),'primary'),button('Reject proposal',c=>handle(c,async()=>{
-          await request(base+'/reject-proposal','POST',{proposal:pending.proposal});
+          await tool('editor.reject_patch',{proposal:pending.proposal});
           if(here()){proposal=null;lastResult='Rejected. No changes applied.';switchMode('code');}
         }))));
     }
@@ -833,7 +969,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       status('This project moved to Trash in another tab. Restore it before saving. Your open edits are still here.',true);
       return false;
     }
-    intent='ask';lastResult='';testEvidence='';
+    conversation='main';intent='ask';lastResult='';testEvidence='';
     documents.clear();
     openTabs=[];
     project=null;

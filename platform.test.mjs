@@ -80,12 +80,18 @@ test('the GitHub version marker upgrades populated legacy editor tables in place
   source.close();
   const filename=join(dir,'github.sqlite');
   const legacy=new DatabaseSync(filename);
-  legacy.exec('PRAGMA user_version=1');
+  legacy.exec(`PRAGMA user_version=1;
+    DROP TABLE assistant_messages;
+    CREATE TABLE assistant_messages(project TEXT NOT NULL,role TEXT NOT NULL,content TEXT NOT NULL,created TEXT NOT NULL);`);
+  legacy.prepare('INSERT INTO assistant_messages VALUES (?,?,?,?)').run(project.id,'user','Preserve my question',new Date().toISOString());
   legacy.close();
   const migrated=await createSourceControl({dir,buildFiles:()=>null,settings:{}});
   const db=new DatabaseSync(filename,{readOnly:true});
   try{
-    assert.equal(version(db),2);
+    assert.equal(version(db),3);
+    const messages=await migrated.editor.assistant.history(project.id,'main');
+    assert.equal(messages[0].content,'Preserve my question');
+    assert.equal(messages[0].execution,null);
     assert.equal((await migrated.editor.describe(project.id)).snapshots[0].title,'Preserve');
     assert.equal(await migrated.editor.read(project.id,'index.html'),'<h1>Edited</h1>');
     assert.equal((await migrated.editor.describe(project.id)).undo,true);

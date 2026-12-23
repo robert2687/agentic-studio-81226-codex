@@ -1,0 +1,23 @@
+services:
+  studio:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:4173:4173"
+    environment:
+      STUDIO_SETTINGS_PASSWORD: ${STUDIO_SETTINGS_PASSWORD:?Set a local Studio password}
+      STUDIO_WORKER_SOCKET: /worker/run.sock
+    volumes:
+      - studio-data:/data
+      - ./.studio-worker:/worker:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 128
+    stop_grace_period: 30s
+volumes:
+  studio-data:

@@ -1,3 +1,5 @@
+import {randomUUID} from 'node:crypto';
+import {copilotTools} from './copilot.mjs';
 import { sanitize } from '../quality/diagnostics.mjs';
 import { createVitePreview } from './vite-preview.mjs';
 import { problem, requireSession } from '../platform/http.mjs';
@@ -14,9 +16,11 @@ export function withDiff(changes){
 
 const previewPolicy="sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 
-export function editorRoutes(service,{authorized,send,readBody,memory}){
+export function editorRoutes(service,{authorized,send,readBody,memory,quality}){
   const editor=service.editor;
-  const vite=createVitePreview(service);
+  const vite=createVitePreview(service,process.env.STUDIO_WORKER_SOCKET);
+  const tools=copilotTools(service,{vite,memory,quality,withDiff});
+  const jobs=editor.assistant.jobs;
   async function handle(request,response,url){
     const {pathname,searchParams}=url;
     const method=request.method;
@@ -39,31 +43,44 @@ export function editorRoutes(service,{authorized,send,readBody,memory}){
       if(type==='run'&&method==='POST'&&!action)return reply(200,await editor.openRun(id,service.openRunProject));
       if(type!=='projects')return reply(404,{error:'Application editor endpoint not found.'});
       if(method==='GET'){
-        if(action==='conversation')return reply(200,await editor.assistant.history(id));
+        const conversation=searchParams.get('conversation')??'main';
+        if(action==='conversation')return reply(200,await editor.assistant.history(id,conversation));
+        if(['tools','executions','events','threads'].includes(action)){
+          await editor.describe(id);
+          if(action==='tools')return reply(200,tools.list());
+          if(action==='threads')return reply(200,jobs.threads(id,{id:conversation,query:searchParams.get('query')??''}));
+          if(action==='executions')return reply(200,jobs.list(id,conversation));
+          return jobs.stream(id,searchParams.get('id'),request,response);
+        }
         if(!action)return reply(200,await editor.describe(id));
         if(action==='file')return reply(200,{contents:await editor.read(id,searchParams.get('path'))});
         if(action==='compare-snapshot')return reply(200,withDiff(await editor.snapshotChanges(id,searchParams.get('id'))));
         if(action==='compare-version')return reply(200,withDiff(editor.version(id,Number(searchParams.get('seq')))));
+        if(action==='managed-preview')return send(response,200,await tools.preview(id,searchParams.get('token')),'text/html',{'Content-Security-Policy':previewPolicy});
         if(action==='preview'){
           return send(response,200,await editor.preview(id,searchParams.get('entry'),searchParams.get('visual')==='1'),'text/html',{'Content-Security-Policy':previewPolicy});
         }
       }
       if(method==='PUT'&&action==='file')return reply(200,await editor.save(id,await readBody(request)));
       if(method==='POST'){
+        if(action==='tool')return reply(200,await tools.execute(id,await readBody(request,{limit:40000})));
+        if(action==='threads'||action==='cancel'){
+          await editor.describe(id);
+          const data=await readBody(request,{limit:2048});
+          return reply(200,action==='threads'?jobs.threads(id,data):jobs.cancel(id,data.id));
+        }
         if(action==='reject-proposal')return reply(200,editor.rejectProposal(id,(await readBody(request)).proposal));
         if(action==='clear-chat'){
           await editor.describe(id);
-          editor.assistant.clear(id);
+          editor.assistant.clear(id,(await readBody(request)).conversation);
           return reply(200,{cleared:true});
         }
         const controller=new AbortController();
         response.once('close',()=>{if(!response.writableEnded)controller.abort();});
         if(action==='chat'){
           const body=await readBody(request,{limit:32000});
-          const git=await service.project(id);
-          const sources=body.documents?.length?(await memory(id,body.documents)).sources:[];
-          const result=await editor.assistant.chat(id,body,git,controller.signal,sources);
-          return reply(200,{...result,changes:withDiff(result.changes)});
+          const {mode,confirm,...args}=body;
+          return reply(200,await tools.execute(id,{execution:randomUUID(),tool:mode==='ask'?'assistant.ask':'editor.propose_patch',mode,confirm,args}));
         }
         if(action==='vite-build'){
           if((await readBody(request,{limit:1024})).confirm!==true)throw Error('Explicitly approve building the imported project.');

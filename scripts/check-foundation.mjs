@@ -20,7 +20,7 @@ const originals=new Map();
 // The same stores must be copied for upgrade tests and checked after restart.
 const schemas = new Map([
   ['settings.sqlite', 3],
-  ['github.sqlite', 2],
+  ['github.sqlite', 3],
   ['agents.sqlite', 1],
   ['quality.sqlite', 1],
   ['notifications.sqlite', 1],
