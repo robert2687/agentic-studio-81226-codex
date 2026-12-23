@@ -30,8 +30,8 @@ function row(...children){
   element.append(...children);
   return element;
 }
-async function request(path,method='GET',body){
-  const response=await fetch('/api/editor/'+path,{method,...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
+async function request(path,method='GET',body,signal){
+  const response=await fetch('/api/editor/'+path,{method,signal,...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
   const data=await response.json();
   if(!response.ok)throw Object.assign(Error(data.error??'Application editor request failed.'),{status:response.status});
   return data;
@@ -43,7 +43,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
   let active='',openTabs=[],project,mode='code',selection='',viewport='desktop',entry='',sequence=0;
   let editorText,previewFrame,refreshToken=0,visualRequest=0,busy=false;
   let issues=[],runtime=[],filter='';
-  const assistantHistory=[];
+  let intent='ask',task,lastResult='',testEvidence='';
   let aiPaths=new Set(),aiInstruction='',aiModel='',proposal=null;
   let versionChoice='',snapshotChoice='';
   const path=verb=>'projects/'+project.project.id+(verb?'/'+verb:'');
@@ -93,7 +93,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     }
     if(busy&&project){openProject('project',project.project.id);return;}
     if(dirty()&&!window.confirm('Open another project and discard unsaved editor changes?')){openProject('project',project.project.id);return;}
-    assistantHistory.length=0;
+    intent='ask';lastResult='';testEvidence='';
     documents.clear();
     project=null;
     area.title.textContent='Edit Application';
@@ -140,6 +140,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     const id=project.project.id;
     await loadFile(name);
     if(project?.project.id!==id)return;
+    if(aiPaths.size===1&&aiPaths.has(active))aiPaths=new Set([name]);
     active=name;
     if(!openTabs.includes(name))openTabs.push(name);
     if(selectMode)mode='code';
@@ -487,53 +488,179 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     }
   }
   function renderAI(host){
-    const intro=make('p','Select up to eight files and ask for a targeted edit. Review the proposed changes before applying them.','config-description');
-    const models=modelChoices();
-    const model=options([['','Choose configured model'],...models],aiModel);
+    const id=project.project.id;
+    const here=()=>project?.project.id===id;
+    const base=path();
+    const modePicker=options([['ask','Ask · read only'],['edit','Edit · propose diff'],['agent','Agent · plan and edit']],intent);
+    modePicker.onchange=()=>{intent=modePicker.value;};
+    const model=options([['agent','Agent routing'],...modelChoices()],aiModel||'agent');
     model.onchange=()=>{aiModel=model.value;};
-    const instruction=make('textarea');instruction.value=aiInstruction;instruction.rows=5;
+    const instruction=make('textarea');instruction.value=aiInstruction;instruction.rows=4;
+    instruction.placeholder='Ask about this project or describe a change';
     instruction.oninput=()=>{aiInstruction=instruction.value;};
-    if(assistantHistory.length){
-      const recent=make('details');
-      recent.append(make('summary','Recent requests'));
-      for(const item of assistantHistory){
-        recent.append(button(item,()=>{aiInstruction=instruction.value=item;instruction.focus();}));
+    const thread=make('div',undefined,'assistant-thread');
+    const expand=button('Expand chat',()=>{
+      const expanded=host.classList.toggle('assistant-expanded');
+      expand.textContent=expanded?'Dock chat':'Expand chat';
+    });
+    thread.setAttribute('aria-live','polite');
+    const activity=make('p','','config-description');
+    const show=messages=>{
+      thread.replaceChildren();
+      for(const {role,content,created} of messages){
+        const card=make('article');
+        card.dataset.role=role;
+        const label=['assistant','plan','proposal'].includes(role)?'AI suggestion · '+role:role;
+        card.append(make('strong',label+' · '+new Date(created).toLocaleTimeString()));
+        for(const [index,part] of content.split('```').entries()){
+          if(index%2){
+            const code=make('pre');
+            for(const word of part.split(/(\b(?:function|return|const|let|import|export|class|async|await|if|else|throw)\b)/))
+              code.append(/^(function|return|const|let|import|export|class|async|await|if|else|throw)$/.test(word)?make('b',word):word);
+            card.append(code);
+          }else for(const chunk of part.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)){
+            const file=chunk.slice(1,-1);
+            if(chunk.startsWith('`')&&project.files.includes(file))card.append(button(file,c=>handle(c,()=>selectFile(file,{selectMode:true}))));
+            else if(chunk.startsWith('`'))card.append(make('code',file));
+            else if(chunk.startsWith('**'))card.append(make('strong',chunk.slice(2,-2)));
+            else card.append(chunk);
+          }
+        }
+        thread.append(card);
       }
-      host.append(recent);
-    }
+      thread.scrollTop=thread.scrollHeight;
+    };
+    const reload=async()=>{
+      const messages=await request(base+'/conversation');
+      if(here()&&host.isConnected)show(messages);
+    };
     const approved=input('','checkbox');
     const files=make('div',undefined,'application-file-list');
+    if(!aiPaths.size&&active)aiPaths.add(active);
     for(const name of project.files){
       const check=input('','checkbox');check.checked=aiPaths.has(name);
-      check.onchange=()=>{if(check.checked)aiPaths.add(name);else aiPaths.delete(name);};
+      check.onchange=()=>{if(check.checked)aiPaths.add(name);else aiPaths.delete(name);approved.checked=false;};
       files.append(field(name,check));
     }
-    if(!aiPaths.size&&active){aiPaths.add(active);const first=[...files.querySelectorAll('label')].find(label=>label.textContent===active);if(first)first.querySelector('input').checked=true;}
-    host.append(intro,field('Configured model',model),field('Edit request',instruction),make('h3','Files to share'),files,
-      field('Allow sending these saved files to the selected model',approved),row(button('Propose changes',control=>handle(control,async()=>{
-        if(!approved.checked)throw Error('Confirm sharing the selected files.');
-        if([...aiPaths].some(name=>documents.get(name)?.saved!==documents.get(name)?.draft))throw Error('Save selected files before sharing them with the model.');
-        status('Waiting for the configured model…');
-        const prompt=instruction.value;
-        proposal=await request(path('propose'),'POST',{model:model.value,instruction:prompt,paths:[...aiPaths],confirm:true});
-        assistantHistory.unshift(prompt);
-        if(assistantHistory.length>8)assistantHistory.pop();
-        status(proposal.changes.length?'Review the proposed file changes.':'The model returned no changes.');
-        switchMode('ai');
-      }),'primary')));
+    const picker=make('details');
+    const create=input('');
+    const memories=make('div');
+    picker.append(make('summary','Share files · up to 8'),files,field('Optional new path for Edit or Agent',create),memories);
+    const documentsToSend=new Map();
+    picker.append(button('Choose project memory',c=>handle(c,async()=>{
+      const response=await fetch('/api/library',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scope:id,action:'overview'})});
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error);
+      documentsToSend.clear();memories.replaceChildren();approved.checked=false;
+      for(const item of data.documents.filter(d=>d.review!=='unverified')){
+        const check=input('','checkbox');
+        check.onchange=()=>{
+          approved.checked=false;
+          if(check.checked)documentsToSend.set(item.id,{id:item.id,version:item.version});
+          else documentsToSend.delete(item.id);
+        };
+        memories.append(field(item.name,check));
+      }
+      if(!memories.childElementCount)memories.append('No reviewed memory available.');
+    })));
+    const stop=button('Stop task',async()=>{
+      if(!task||task.id!==id)return;
+      try{
+        if(task.run)await quality('runs/'+task.run+'/stop',{});
+        else task.controller.abort();
+      }catch(error){status(error.message,true);}
+    });
+    const monitor=()=>{
+      activity.textContent=task?.id===id?task.label:lastResult;
+      stop.hidden=task?.id!==id;
+    };
+    const run=(control,label,operation)=>handle(control,async()=>{
+      if(dirty())throw Error('Save or discard unsaved changes before continuing.');
+      const currentTask={id,label,controller:new AbortController()};
+      task=currentTask;monitor();
+      try{await operation(currentTask);}
+      catch(error){
+        if(here())lastResult=error.name==='AbortError'?'Request stopped.':error.message;
+        throw error;
+      }finally{
+        task=null;
+        if(here()){monitor();await reload();}
+      }
+    });
+    const submit=control=>run(control,'Waiting for '+modePicker.selectedOptions[0].textContent,async work=>{
+      if(!approved.checked)throw Error('Confirm sharing the selected context first.');
+      if(proposal?.proposal&&intent!=='ask')throw Error('Apply or reject the pending proposal first.');
+      const body={mode:intent,create:intent==='ask'?'':create.value.trim(),documents:[...documentsToSend.values()],model:model.value,instruction:instruction.value,paths:[...aiPaths],active,confirm:true,
+        component:mode==='visual'?selection:undefined,start:editorText?.selectionStart,end:editorText?.selectionEnd,
+        diagnostics:[testEvidence,...runtime,...issues.map(i=>i.path+': '+i.message)].join('\n').slice(0,3500)};
+      approved.checked=false;
+      const result=await request(base+'/chat','POST',body,work.controller.signal);
+      if(!here())return;
+      lastResult=result.model+' · '+(result.proposal?'Waiting for approval':'No files changed');
+      show(result.messages);
+      if(result.proposal){proposal=result;switchMode('ai');}
+    });
+    async function quality(route,body){
+      const response=await fetch('/api/quality/'+route,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error);
+      return data;
+    }
+    const tests=button('Run tests',c=>run(c,'Discovering tests…',async work=>{
+      const found=await quality('?project='+id);
+      const names=found.tests.map(t=>t.path);
+      if(!names.length)throw Error('No supported tests discovered.');
+      if(!here()||work.controller.signal.aborted||!window.confirm('Run these tests in isolated Docker?\n'+names.join('\n')))return;
+      let result=await quality('projects/'+id+'/run',{confirm:true,tests:names});
+      work.run=result.id;
+      if(work.controller.signal.aborted)await quality('runs/'+work.run+'/stop',{});
+      while(['QUEUED','RUNNING'].includes(result.status)){
+        work.label='Tests · '+result.status+' · '+work.run;monitor();
+        await new Promise(resolve=>setTimeout(resolve,750));
+        result=await quality('runs/'+work.run);
+      }
+      if(!here())return;
+      testEvidence=['Tests '+result.status+' · '+result.id,result.tests.join(', '),result.error,
+        ...result.cases.map(item=>item.name+' · '+(item.error||item.status||(item.skipped?'skipped':item.passed?'passed':'not passed'))),...result.logs].filter(Boolean).join('\n');
+      lastResult=testEvidence;monitor();
+    }));
+    const build=button('Build Vite',c=>{
+      if(!window.confirm('Install locked npm dependencies without scripts and run the offline Vite build in Docker?'))return;
+      return run(c,'Building Vite preview…',async work=>{
+        const result=await request(base+'/vite-build','POST',{confirm:true},work.controller.signal);
+        if(here()){builtPreviews.set(id,result.url);lastResult='Vite preview built. Tests not run.';switchMode('preview');}
+      });
+    });
+    host.append(make('strong',project.project.name),expand,thread,activity,stop,field('Mode',modePicker),field('Model',model),
+      field('Message',instruction),picker,field('Share saved selections, project paths, Git status, recent chat and diagnostics with the model',approved),
+      row(button('Send',submit,'primary'),button('Retry',submit),button('Clear chat',c=>handle(c,async()=>{
+        if(window.confirm('Clear saved conversation and assistant build messages for this project?')){
+          await request(base+'/clear-chat','POST',{});await reload();
+        }
+      }))),row(build,tests,button('Preview',()=>switchMode('preview')),button('Stop preview',pausePreview),
+        button('Git changes',()=>openSourceControl(id))));
+    monitor();
+    reload().catch(error=>{activity.textContent=error.message;});
     if(mode!=='ai'){
       if(proposal?.changes.length)host.append(button('Review proposal',()=>switchMode('ai')));
       return;
     }
-    area.surface.replaceChildren(make('h3','AI review'));
+    area.surface.replaceChildren(make('h3','AI review'),make('p','Model responses are suggestions. Check editor, build and test results for verification.'));
     if(proposal?.changes.length){
-      area.surface.append(make('h3','Proposed changes from '+proposal.model),diffs(proposal.changes),
+      const pending=proposal;
+      area.surface.append(make('h3','Proposed changes from '+pending.model),make('p',pending.analysis),diffs(pending.changes),
         row(button('Apply approved changes',control=>handle(control,async()=>{
-          if(proposal.changes.some(change=>documents.get(change.path)?.saved!==documents.get(change.path)?.draft))throw Error('Save or discard local edits to these files before applying the proposal.');
-          const result=await request(path('apply-proposal'),'POST',{proposal:proposal.proposal,confirm:true});
-          issues=proposal.changes.flatMap(change=>change.issues??[]);proposal=null;
-          mode='code';await refresh(result.changed);status('Applied and validated '+result.changed.length+' file changes.');
-        }),'primary'),button('Reject proposal',()=>{proposal=null;switchMode('code');status('Proposal rejected.');})));
+          if(dirty())throw Error('Save or discard unsaved edits before applying.');
+          if(pending.changes.some(change=>!change.patch.startsWith('diff --git ')))throw Error('Cannot apply a diff too large to inspect. Request smaller edits.');
+          const result=await request(base+'/apply-proposal','POST',{proposal:pending.proposal,confirm:true});
+          if(!here())return;
+          issues=pending.changes.flatMap(change=>change.issues??[]);proposal=null;
+          lastResult=result.report+'\nBuild and tests not run.';
+          mode='code';await refresh(result.changed);status(lastResult);
+        }),'primary'),button('Reject proposal',c=>handle(c,async()=>{
+          await request(base+'/reject-proposal','POST',{proposal:pending.proposal});
+          if(here()){proposal=null;lastResult='Rejected. No changes applied.';switchMode('code');}
+        }))));
     }
   }
   function diffs(changes){
@@ -706,7 +833,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       status('This project moved to Trash in another tab. Restore it before saving. Your open edits are still here.',true);
       return false;
     }
-    assistantHistory.length=0;
+    intent='ask';lastResult='';testEvidence='';
     documents.clear();
     openTabs=[];
     project=null;

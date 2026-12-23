@@ -495,7 +495,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
         catch{throw new GitHubError(500,'Could not remove local project files. Check folder permissions and retry permanent deletion.');}
         db.exec('BEGIN IMMEDIATE');
         try{
-          for(const table of ['editor_history','editor_cursor','editor_snapshots'])db.prepare('DELETE FROM '+table+' WHERE project=?').run(id);
+          for(const table of ['editor_history','editor_cursor','editor_snapshots','assistant_messages'])db.prepare('DELETE FROM '+table+' WHERE project=?').run(id);
           db.prepare('DELETE FROM git_projects WHERE id=?').run(id);
           db.exec('COMMIT');
         }catch(error){db.exec('ROLLBACK');throw error;}

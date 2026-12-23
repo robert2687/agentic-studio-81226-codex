@@ -61,7 +61,7 @@ const runAutomation=releaseWorkflows({findRun:id=>saved.get(id),checkRelease:ins
 const settingsApi=settingsRoutes(settings,send,readJsonObject,{runAutomation});
 const sourceControl=await createSourceControl({dir:fileURLToPath(dir),buildFiles:id=>{const run=saved.get(id);return run?.status==='completed'?run.files:null;},settings,runInfo:id=>saved.get(id),notify});
 const workspaceApi=workspaceRoutes({authorized:settingsApi.authorized,notifications,profiles,settings,sourceControl});
-const editorApi=editorRoutes(sourceControl,{authorized:settingsApi.authorized,send,readBody:readJsonObject});
+const editorApi=editorRoutes(sourceControl,{memory:(scope,documents)=>library.action({action:'preview',scope,documents,budget:8000}),authorized:settingsApi.authorized,send,readBody:readJsonObject});
 const githubApi=sourceControlRoutes(sourceControl,{authorized:settingsApi.authorized,send,readBody:readJsonObject});
 for(const name of (await readdir(dir)).filter(name=>/^[\da-f-]{36}\.json$/.test(name))) {
   try {

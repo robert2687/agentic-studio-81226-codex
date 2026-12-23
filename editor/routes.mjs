@@ -1,3 +1,4 @@
+import { sanitize } from '../quality/diagnostics.mjs';
 import { createVitePreview } from './vite-preview.mjs';
 import { problem, requireSession } from '../platform/http.mjs';
 import { requireEditable } from './validation.mjs';
@@ -13,7 +14,7 @@ export function withDiff(changes){
 
 const previewPolicy="sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 
-export function editorRoutes(service,{authorized,send,readBody}){
+export function editorRoutes(service,{authorized,send,readBody,memory}){
   const editor=service.editor;
   const vite=createVitePreview(service);
   async function handle(request,response,url){
@@ -38,6 +39,7 @@ export function editorRoutes(service,{authorized,send,readBody}){
       if(type==='run'&&method==='POST'&&!action)return reply(200,await editor.openRun(id,service.openRunProject));
       if(type!=='projects')return reply(404,{error:'Application editor endpoint not found.'});
       if(method==='GET'){
+        if(action==='conversation')return reply(200,await editor.assistant.history(id));
         if(!action)return reply(200,await editor.describe(id));
         if(action==='file')return reply(200,{contents:await editor.read(id,searchParams.get('path'))});
         if(action==='compare-snapshot')return reply(200,withDiff(await editor.snapshotChanges(id,searchParams.get('id'))));
@@ -48,9 +50,32 @@ export function editorRoutes(service,{authorized,send,readBody}){
       }
       if(method==='PUT'&&action==='file')return reply(200,await editor.save(id,await readBody(request)));
       if(method==='POST'){
+        if(action==='reject-proposal')return reply(200,editor.rejectProposal(id,(await readBody(request)).proposal));
+        if(action==='clear-chat'){
+          await editor.describe(id);
+          editor.assistant.clear(id);
+          return reply(200,{cleared:true});
+        }
+        const controller=new AbortController();
+        response.once('close',()=>{if(!response.writableEnded)controller.abort();});
+        if(action==='chat'){
+          const body=await readBody(request,{limit:32000});
+          const git=await service.project(id);
+          const sources=body.documents?.length?(await memory(id,body.documents)).sources:[];
+          const result=await editor.assistant.chat(id,body,git,controller.signal,sources);
+          return reply(200,{...result,changes:withDiff(result.changes)});
+        }
         if(action==='vite-build'){
           if((await readBody(request,{limit:1024})).confirm!==true)throw Error('Explicitly approve building the imported project.');
-          return reply(201,await vite.build(id));
+          await editor.describe(id);
+          try{
+            const result=await vite.build(id,controller.signal);
+            editor.assistant.record(id,'build','Isolated Vite preview build completed. Tests not run.');
+            return reply(201,result);
+          }catch(error){
+            editor.assistant.record(id,'build',controller.signal.aborted?'Build cancelled.':'Build failed: '+sanitize(error.message));
+            throw error;
+          }
         }
         if(action==='compare-file'){
           const {path,contents}=await readBody(request);

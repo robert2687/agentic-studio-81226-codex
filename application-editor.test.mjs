@@ -109,7 +109,7 @@ test('working previews bundle local modules and report invalid source without in
   const output=await renderWorkingPreview('public/index.html',read,{visual:true,files:new Set(Object.keys(files))});
   assert.match(output,/data-studio-component="body\.0"/);
   assert.match(output,/Count /);
-  assert.match(output,/<style>[^<]*rebeccapurple/);
+  assert.match(output,/<style>[^<]*(?:rebeccapurple|#639)/);
   assert.doesNotMatch(output,/<iframe|example\.test/);
   assert.equal((await validateFile('broken.js','const x = ;'))[0].severity,'error');
   files['public/app.ts']='import outside from "unknown-package"; outside();';

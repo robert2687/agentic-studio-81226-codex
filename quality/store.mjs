@@ -62,6 +62,12 @@ export function createQuality(filename,{sourceControl,runner,findRelease,runAuto
 
   function save(run){
     writeRun.run(run.id,run.project,run.status,run.created,JSON.stringify(run));
+    if(run.mode==='project'&&!['QUEUED','RUNNING'].includes(run.status)){
+      const message=[run.status+' · '+run.id,run.error,JSON.stringify(run.summary),
+        ...run.cases.filter(item=>item.error).map(item=>item.name+' · '+item.error),
+        ...run.tests,...run.logs].filter(Boolean).join('\n');
+      sourceControl.editor.assistant?.record(run.project,'tests',message);
+    }
     if(['PASSED','FAILED'].includes(run.status))notify({type:run.status==='PASSED'?'TASK_COMPLETED':'TASK_FAILED',
       key:run.id,resource:'tests',resourceId:run.id,project:run.project});
     return run;

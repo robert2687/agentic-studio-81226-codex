@@ -36,7 +36,7 @@ const buildCommand=[
 
 export function createVitePreview(sourceControl){
   const active=new Set(),artifacts=new Map();
-  async function build(project){
+  async function build(project,signal){
     if(active.size>=2||active.has(project))throw Error('Wait for a running preview build to finish.');
     active.add(project);
     let temp,host;
@@ -83,7 +83,7 @@ export function createVitePreview(sourceControl){
       const opts=['--rm','--cpus','2','--memory','2g','--pids-limit','180','--cap-drop','ALL','--security-opt','no-new-privileges','--read-only',
         '--tmpfs','/tmp:rw,size=256m','-e','HOME=/tmp','-e','npm_config_cache=/tmp/npm'];
       async function run(args,timeout,stage){
-        const result=await docker(args,{host,timeout});
+        const result=await docker(args,{host,timeout,signal});
         if(result.code!==0)throw Error(stage+': '+(sanitize(result.stderr||result.stdout,1200)||'Docker command failed.'));
         return result.stdout;
       }

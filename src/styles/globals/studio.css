@@ -210,3 +210,13 @@ body[data-interface=simple] .composer-footer{flex-wrap:wrap}
 #application-diagnostics details{max-width:100%;min-width:0}
 #application-diagnostics summary{cursor:pointer;color:var(--accent)}
 #application-diagnostics pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}
+.assistant-context[open]{grid-template-columns:minmax(0,1fr)}
+.assistant-thread{display:grid;gap:10px;overflow:auto;max-height:44vh;resize:vertical;min-height:64px}
+.assistant-thread:empty{display:none}
+.assistant-thread article,.assistant-context p{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;font-size:13px;line-height:1.55}
+.assistant-thread article>strong:first-child{display:block;color:var(--muted);font-size:11px;text-transform:uppercase}
+.assistant-thread pre{overflow:auto;background:var(--bg);padding:8px}
+.assistant-thread b{color:var(--accent)}
+.assistant-context button[hidden]{display:none}
+.assistant-context.assistant-expanded[open]{position:fixed;inset:8vh 3vw auto auto;width:min(520px,94vw);max-height:84vh;overflow:auto;resize:both;padding:16px;background:var(--bg);z-index:90;box-shadow:0 12px 48px #0005}
+.assistant-thread article:is([data-role=editor],[data-role=tests],[data-role=build]){border-left:3px solid currentColor;padding-left:9px}
