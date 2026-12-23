@@ -1,5 +1,7 @@
 # Studio Copilot
 
+<!-- cspell:words Ollama qwen -->
+
 Open a working project in the application editor and expand **Studio Copilot · AI Assistant**. Choose a model, inspect the files in **Share files** and authorize the context for each request. Command+Enter or Ctrl+Enter sends the message. **Expand chat** opens the resizable panel. **History** offers conversation search, resume, rename, delete and execution details.
 
 ## What the modes do
