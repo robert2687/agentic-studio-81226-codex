@@ -13,7 +13,14 @@
     "start:cloudflare": "node --env-file=.env server.mjs",
     "cloudflare:check": "node --env-file=.env scripts/tunnel.mjs",
     "deploy": "node --env-file=.env scripts/tunnel.mjs --run",
-    "preview": "node server.mjs"
+    "preview": "node server.mjs",
+    "dev": "node server.mjs",
+    "build": "docker build -t agentic-studio:qa .",
+    "test:e2e": "node scripts/check-browser.mjs",
+    "test:apps": "npm run build && node scripts/check-apps.mjs",
+    "test:compose": "sh scripts/check-compose.sh",
+    "verify": "npm run check && npm run test:e2e",
+    "doctor": "node scripts/doctor.mjs"
   },
   "dependencies": {
     "@opentelemetry/api": "1.9.1",
@@ -33,6 +40,7 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
+    "playwright": "^1.53.2",
     "wrangler": "^4.176.2"
   }
 }

@@ -18,6 +18,9 @@ try {
     base: 'http://127.0.0.1:11434',
     timeout: 110000,
   });
+  const catalog=await settings.testConnection('provider',provider);
+  assert.equal(catalog.status,'connected');
+  console.log('Ollama catalog',catalog.latency,'ms');
   const model = settings.modelSave(null, {
     name: 'Local Qwen',
     identifier: process.argv[2] ?? 'qwen2.5-coder:0.5b',

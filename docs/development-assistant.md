@@ -69,12 +69,12 @@ node scripts/execution-worker.mjs .studio-worker/run.sock
 In another terminal run the following checks and start the API.
 
 ```sh
-docker compose config --quiet
-docker compose up --build -d
+docker compose -f compose.yaml -f compose.worker.yaml config --quiet
+docker compose -f compose.yaml -f compose.worker.yaml up --build -d
 curl -fsS http://127.0.0.1:4173/api/ready
 ```
 
-Keep the worker running. Use `docker compose down` before stopping it. Docker Desktop may not share host Unix sockets. Use the local Node installation on macOS. Container loopback is separate from host Ollama. The Compose example does not provision a model, browser test image or credential key. Supply a stable `STUDIO_CREDENTIAL_KEY` through a protected runtime configuration to store provider credentials. Never bake it into the image.
+Keep the worker running. Use `docker compose -f compose.yaml -f compose.worker.yaml down` before stopping it. Docker Desktop may not share host Unix sockets. Use the local Node installation on macOS. Container loopback is separate from host Ollama. The Compose example does not provision a model, browser test image or credential key. Supply a stable `STUDIO_CREDENTIAL_KEY` through a protected runtime configuration to store provider credentials. Never bake it into the image.
 
 ## Verification and limits
 

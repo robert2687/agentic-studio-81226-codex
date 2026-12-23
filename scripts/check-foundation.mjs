@@ -132,9 +132,9 @@ try{
     simple(module,{ImportDeclaration:follow,ImportExpression:follow,ExportNamedDeclaration:follow,ExportAllDeclaration:follow});
   }
   console.log('Verified frontend assets:',assets.size);
-  assert.equal((await api('/api/runs/'+interrupted)).status,'interrupted');
-  assert.equal(JSON.parse(await readFile(recoveryPath,'utf8')).status,'interrupted');
-  await api('/api/runs/'+damaged,{},404);
+  await api('/api/runs',{},401);
+  await api('/api/runs/'+interrupted+'/files',{},401);
+  await api('/api/runs',{method:'POST',json:{}},401);
   assert.equal(await api('/settings',{},302),'/#settings');
   assert.match(await api('/application-editor.js'),/mountApplicationEditor/);
   const config=await api('/api/config');
@@ -147,6 +147,9 @@ try{
   assert.equal((await api('/api/settings/session',{method:'POST',raw:'{ malformed'},400)).code,'invalid_json');
   assert.equal((await api('/api/settings/session',{method:'POST',json:{password},headers:{Origin:'https://example.test'}},403)).code,'cross_origin_mutation');
   await api('/api/settings/session',{method:'POST',json:{password}});
+  assert.equal((await api('/api/runs/'+interrupted)).status,'interrupted');
+  assert.equal(JSON.parse(await readFile(recoveryPath,'utf8')).status,'interrupted');
+  await api('/api/runs/'+damaged,{},404);
   const existing=(await api('/api/runs')).filter(run=>run.status==='completed');
   for(const run of existing) assert.ok(Object.keys(await api('/api/runs/'+run.id+'/files')).length);
   const projects=await api('/api/editor/projects');

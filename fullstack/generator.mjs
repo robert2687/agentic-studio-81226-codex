@@ -47,6 +47,7 @@ const categories=[
   ]],
   [/crm|clients?|customers?|sales leads/i,[
     collection('contacts','Contacts',name('Contact name'),field('email','Email'),field('company','Company'),state('New','Contacted','Active','Archived'),notes),
+    collection('leads','Leads',name('Lead name'),field('email','Email'),state('New','Qualified','Won','Lost'),notes),
     collection('companies','Companies',name('Company name'),field('industry','Industry'),field('website','Website'),notes)
   ]],
   [/appointments?|booking|reservations?|calendar/i,[
@@ -81,7 +82,7 @@ function page(schema) {
 <main><div class="intro"><h1 id="collection-title"></h1><p>${escaped(schema.summary)}</p></div>
 <p class="preview-note" hidden>Preview records reset when this preview closes. Run the exported app to store records in SQLite.</p>
 <div class="workspace"><section class="panel records-panel" aria-label="Records"><div class="toolbar">
-<label>Search records<input id="record-search" type="search" placeholder="Search any field"></label><p id="record-count" aria-live="polite"></p></div>
+<label>Search records<input id="record-search" type="search" placeholder="Search any field"></label><div id="status-chart"></div><p id="record-count" aria-live="polite"></p></div>
 <p class="empty" id="empty-records"></p><div class="table-wrap"><table id="records" hidden><thead id="record-head"></thead><tbody id="record-body"></tbody></table></div></section>
 <section class="panel editor"><h2 id="form-title">New record</h2><form id="record-form"><div id="record-fields"></div>
 <div class="form-actions"><button class="primary" id="save-record" type="submit">Add record</button><button type="button" class="secondary" id="cancel-edit" hidden>Cancel</button></div></form></section></div>
@@ -111,7 +112,7 @@ Collections: ${collectionNames}.
 
 The browser interface supports adding, editing, searching, and deleting records. The same operations are available through the JSON API at \`/api/records/{collection}\`. Use the IDs in \`schema.json\`. Send record fields as a JSON object in POST and PUT requests.
 
-This is a single-user workspace that listens on the loopback interface. A shared deployment requires authentication, authorization, HTTPS, and a deployment-specific review.
+Set APP_PASSWORD before startup to require HTTP Basic login as studio. Keep the password outside the project. This is a single-user workspace that listens on the loopback interface. A shared deployment requires authentication, authorization, HTTPS, and a deployment-specific review.
 `;
 }
 

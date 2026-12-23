@@ -1,3 +1,4 @@
+import {createHash,timingSafeEqual} from 'node:crypto';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -6,6 +7,8 @@ import { createStore, InputError, recordsEndpoint } from './data.mjs';
 const schema = JSON.parse(await readFile(new URL('schema.json',import.meta.url),'utf8'));
 const database = process.env.APP_DATABASE ?? fileURLToPath(new URL('app.sqlite',import.meta.url));
 const port = Number(process.env.PORT ?? 3000);
+const digest=value=>createHash('sha256').update(value).digest();
+const expected=process.env.APP_PASSWORD?digest('Basic '+Buffer.from('studio:'+process.env.APP_PASSWORD).toString('base64')):null;
 const store = createStore(schema,database);
 const assets = new Map([
   ['/', ['index.html','text/html']],
@@ -48,6 +51,10 @@ const server = http.createServer(async (request,response) => {
   if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(host)) return json(403,{error:'Use the local app address.'});
   if (!['GET','HEAD'].includes(request.method) && ((request.headers.origin && request.headers.origin!=='http://'+host) ||
       request.headers['sec-fetch-site']==='cross-site')) return json(403,{error:'Open the local app to update records.'});
+  if(expected&&!timingSafeEqual(expected,digest(request.headers.authorization??''))){
+    response.setHeader('WWW-Authenticate','Basic realm="Local application", charset="UTF-8"');
+    return json(401,{error:'Sign in to continue.'});
+  }
   try {
     const path=new URL(request.url,'http://localhost').pathname;
     const asset=assets.get(path);
@@ -58,7 +65,7 @@ const server = http.createServer(async (request,response) => {
     }
     return json(404,{error:'Page not found.'});
   } catch (error) {
-    console.error(error.message);
+    console.error('Record request failed');
     if (!response.headersSent) json(500,{error:'The app could not complete this request.'});
   }
 });

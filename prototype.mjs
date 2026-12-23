@@ -11,11 +11,14 @@ function tracker(root, store, storageKey) {
     if (Array.isArray(saved) && saved.every(item => typeof item?.text === 'string' && typeof item.done === 'boolean')) entries = saved;
   } catch {}
   const filters = [...root.querySelectorAll('[data-filter]')];
+  const search=root.querySelector('[type=search]');
+  search?.addEventListener('input',render);
   let filter = 'all';
   function render() {
     list.replaceChildren();
     counter.value = entries.filter(entry => entry.done).length + ' of ' + entries.length + ' complete';
     entries.forEach((entry,index) => {
+      if(search&&!entry.text.toLowerCase().includes(search.value.trim().toLowerCase()))return;
       if ((filter === 'open' && entry.done) || (filter === 'done' && !entry.done)) return;
       const item = root.createElement('li');
       const toggle = root.createElement('button');
@@ -31,7 +34,26 @@ function tracker(root, store, storageKey) {
       remove.textContent = '×';
       remove.setAttribute('aria-label','Remove '+entry.text);
       remove.addEventListener('click',() => { entries.splice(index,1); save(); });
-      item.append(toggle,label,remove);
+      const edit=root.createElement('button');
+      edit.type='button';edit.textContent='Edit';
+      edit.addEventListener('click',()=>{
+        const field=root.createElement('input');
+        field.maxLength=120;field.value=entry.text;
+        field.setAttribute('aria-label','Rename task');
+        function finish(){
+          if(field.value.trim()){entry.text=field.value.trim();save();}
+          else field.focus();
+        }
+        field.addEventListener('keydown',event=>{
+          if(event.key==='Enter')finish();
+          if(event.key==='Escape')render();
+        });
+        label.replaceWith(field);
+        const apply=root.createElement('button');
+        apply.textContent='Save';apply.addEventListener('click',finish);
+        edit.replaceWith(apply);field.focus();
+      });
+      item.append(toggle,label,edit,remove);
       list.append(item);
     });
   }
@@ -98,12 +120,43 @@ function converter(root, units, format) {
   });
 }
 
+function weather(root){
+  const button=root.querySelector('button');
+  const output=root.querySelector('output');
+  button.addEventListener('click',async()=>{
+    if(window.top!==window.self||location.pathname.endsWith('/preview')){
+      output.textContent='Open the exported app to fetch live weather. Studio previews are offline.';
+      return;
+    }
+    button.disabled=true;
+    output.textContent='Loading forecast…';
+    try{
+      const coords=root.querySelector('select').value.split(',');
+      const url=new URL('https://api.open-meteo.com/v1/forecast');
+      url.search=new URLSearchParams({latitude:coords[0],longitude:coords[1],current:'temperature_2m,wind_speed_10m'});
+      const response=await fetch(url,{signal:AbortSignal.timeout(10000),credentials:'omit',referrerPolicy:'no-referrer'});
+      if(!response.ok)throw Error();
+      const {current}=await response.json();
+      if(!Number.isFinite(current.temperature_2m)||!Number.isFinite(current.wind_speed_10m))throw Error();
+      output.textContent=current.temperature_2m+' °C · Wind '+current.wind_speed_10m+' km/h';
+    }catch{output.textContent='Weather unavailable. Check your connection and retry.';}
+    finally{button.disabled=false;}
+  });
+}
+
 function calculator(root, operation) {
   const form = root.querySelector('form');
+  const log=root.querySelector('ol');
   form.addEventListener('submit',event => {
     event.preventDefault();
     const fields = form.elements;
     root.querySelector('output').value = operation(fields.first.valueAsNumber,fields.operator.value,fields.second.valueAsNumber);
+    if(log){
+      const line=root.createElement('li');
+      line.textContent=fields.first.value+' '+fields.operator.value+' '+fields.second.value+' = '+root.querySelector('output').value;
+      log.prepend(line);
+      if(log.children.length>50)log.lastChild.remove();
+    }
   });
 }
 
@@ -135,18 +188,21 @@ export function buildPrototype(spec, color, projectId = randomUUID()) {
     '<option value="'+id+'"'+(id===selected?' selected':'')+'>'+unit.name+'</option>'
   ).join('');
   const body={
+    weather:'<div class="workspace"><label>City<select><option value="48.15,17.11">Bratislava</option><option value="51.51,-0.13">London</option><option value="40.71,-74.01">New York</option></select></label><button>Get weather</button><output aria-live="polite"></output><a href="https://open-meteo.com/">Weather data by Open-Meteo</a></div>',
     landing:'<a class="button" href="#section-0">Explore '+name+'</a>'+sections,
-    tracker:'<div class="workspace"><form><label>'+label+' name<input name="item" required maxlength="120" placeholder="Add '+label.toLowerCase()+'"></label><button>Add '+label.toLowerCase()+'</button></form><output aria-live="polite"></output><div class="filters"><button data-filter="all" aria-pressed="true">All</button><button data-filter="open" aria-pressed="false">Open</button><button data-filter="done" aria-pressed="false">Complete</button></div><ul>'+spec.items.map(item=>'<li><span>'+html(item)+'</span></li>').join('')+'</ul></div>',
+    tracker:'<div class="workspace"><form><label>'+label+' name<input name="item" required maxlength="120" placeholder="Add '+label.toLowerCase()+'"></label><button>Add '+label.toLowerCase()+'</button></form><output aria-live="polite"></output><label>Search tasks<input type="search"></label><div class="filters"><button data-filter="all" aria-pressed="true">All</button><button data-filter="open" aria-pressed="false">Open</button><button data-filter="done" aria-pressed="false">Complete</button></div><ul>'+spec.items.map(item=>'<li><span>'+html(item)+'</span></li>').join('')+'</ul></div>',
     converter:'<div class="workspace"><form><label>Amount<input required type="number" step="any" name="amount"></label><label>From<select name="from">'+options('m')+'</select></label><label>To<select name="to">'+options('ft')+'</select></label><button>Convert</button></form><output aria-live="polite">Enter an amount to begin.</output></div>',
-    calculator:'<div class="workspace"><form><label>First value<input required type="number" step="any" name="first"></label><label>Operation<select name="operator"><option>+</option><option>−</option><option>×</option><option>÷</option></select></label><label>Second value<input required type="number" step="any" name="second"></label><button>Calculate</button></form><output aria-live="polite">Enter two values to begin.</output></div>'
+    calculator:'<div class="workspace"><form><label>First value<input required type="number" step="any" name="first"></label><label>Operation<select name="operator"><option>+</option><option>−</option><option>×</option><option>÷</option></select></label><label>Second value<input required type="number" step="any" name="second"></label><button>Calculate</button></form><output aria-live="polite">Enter two values to begin.</output><h2>Calculation history</h2><ol></ol></div>'
   }[spec.kind];
   const scripts = {
+    weather: weather+'\nweather(document);',
     tracker: tracker + '\nlet store; try { store=localStorage; } catch {} tracker(document,store,'+JSON.stringify('studio-items:'+projectId)+');',
     calculator: formatNumber + '\n' + calculate + '\n' + calculator + '\ncalculator(document,calculate);',
     converter: formatNumber + '\n' + converter + '\nconverter(document,'+JSON.stringify(lengthUnits)+',formatNumber);'
   };
   const logic = scripts[spec.kind];
-  return {'index.html':'<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'self\'; script-src \'self\'; base-uri \'none\'; form-action \'none\'"><title>'+name+'</title><link rel="stylesheet" href="style.css"></head><body><header>'+name+'</header><main><h1>'+name+'</h1><p>'+html(spec.summary)+'</p>'+body+'</main>'+(logic?'<script defer src="app.js"></script>':'')+'</body></html>','style.css':':root{--accent:'+color+'}\n'+css,...(logic?{'app.js':logic}:{})};
+  const network=spec.kind==='weather'?'connect-src https://api.open-meteo.com; ':'';
+  return {'index.html':'<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'self\'; script-src \'self\'; '+network+'base-uri \'none\'; form-action \'none\'"><title>'+name+'</title><link rel="stylesheet" href="style.css"></head><body><header>'+name+'</header><main><h1>'+name+'</h1><p>'+html(spec.summary)+'</p>'+body+'</main>'+(logic?'<script defer src="app.js"></script>':'')+'</body></html>','style.css':':root{--accent:'+color+'}\n'+css,...(logic?{'app.js':logic}:{})};
 }
 
 export function renderPreview(files) {

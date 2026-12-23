@@ -359,7 +359,22 @@ export function mountSettings(root,onChanged,workspace,integration={}){
       }
       detail.append(controls);return detail;
     });
-    return [row(add),...cards,...(!list.length?[card(localOnly?'No local runtimes':'No providers configured',localOnly?'Add an Ollama or OpenAI-compatible runtime running on this machine.':'Add a provider to save endpoints and begin testing connections.')]:[])];
+    const health=node('dl',undefined,'config-details');
+    for(const provider of list){
+      const test=provider.test;
+      const key=provider.credential||state.models.some(model=>model.provider===provider.id&&model.credential);
+      const recent=provider.lastSuccess&&(!test?.time||provider.lastSuccess>test.time);
+      let label='Untested';
+      if(!provider.enabled)label='Unavailable';
+      else if(recent||test?.status==='connected')label='Connected';
+      else if(test?.status==='limited')label='Rate limited';
+      else if(!key&&!state.types[provider.type].local&&provider.type!=='custom')label='Missing API key';
+      else if(test?.status==='missing')label='Unavailable';
+      else if(test?.status&&test.status!=='untested')label='Connection failed';
+      else if(provider.discovered?.length)label='Available';
+      health.append(node('dt',provider.name),node('dd',label));
+    }
+    return [row(add),...(list.length?[card('Provider health','Last recorded status. Test a connection to refresh it.',health)]:[]),...cards,...(!list.length?[card(localOnly?'No local runtimes':'No providers configured',localOnly?'Add an Ollama or OpenAI-compatible runtime running on this machine.':'Add a provider to save endpoints and begin testing connections.')]:[])];
   }
 
   function models(){

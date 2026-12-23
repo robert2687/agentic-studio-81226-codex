@@ -6,9 +6,9 @@ import { mountSetupWizard } from '/src/features/onboarding/SetupWizard.js';
 import { mountAppShell } from '/src/app/AppShell.js';
 import { storage,withLocalSession } from '/src/app/AppProviders.js';
 import { primarySection, projectId as runIdPattern, resolveRoute, routeNames as names } from '/src/app/AppRouter.js';
-import { mountApplicationEditor } from './application-editor.js';
+
 import { enhanceEditor, initAppearance } from './appearance.js';
-import { mountSettings } from './settings.js';
+
 import { mountWorkspace } from './workspace.js';
 import { mountSourceControl, openCloneDialog } from './github.js';
 
@@ -85,7 +85,8 @@ for(const button of navButtons) button.setAttribute('aria-label',button.textCont
 initAppearance(storage);
 const workspace=mountWorkspace({storage,onOpenSettings:()=>navigate('settings'),onOpenProjects:()=>navigate('history')});
 workspace.onNavigateHome(()=>navigate('studio'));
-const profiles=createProfileController(workspace,{captureEditor:()=>applicationEditor.captureProfile(),restoreEditor:layout=>applicationEditor.restoreProfile(layout)});
+let applicationEditor;
+const profiles=createProfileController(workspace,{captureEditor:()=>applicationEditor?.captureProfile(),restoreEditor:async layout=>(await loadEditor()).restoreProfile(layout)});
 function workspaceCommand(route){
   if(route==='clone')openRepositoryClone();
   else if(route==='source'||route.startsWith('source/'))openSourceControl(route.split('/')[1]||activeProject);
@@ -321,7 +322,7 @@ async function view(name,id,initial){
   shell.route();
   activeProject=name==='application'&&id?.[0]==='project'?id[1]:['command','quality','technical'].includes(name)?id?.project??id:undefined;
   shell.status.context(activeProject);
-  if(name!=='application')applicationEditor.pausePreview();
+  if(name!=='application')applicationEditor?.pausePreview();
   if(name!=='home')dashboardPanel?.close();
   if(name!=='orchestration')orchestrationPanel?.close();
   if(name!=='quality')qualityPanel?.close();
@@ -384,6 +385,8 @@ async function view(name,id,initial){
   if(name==='application'){
     const [type,project,file]=id??[];
     if(!project)return navigate('history');
+    await loadEditor();
+    if(currentView!==navigation)return;
     await applicationEditor.open(type,project,file);
     if(currentView===navigation)activeProject=applicationEditor.captureProfile()?.project;
   }
@@ -451,6 +454,8 @@ async function view(name,id,initial){
     const modelRegistry=id==='models';
     const section=typeof id==='string'?id==='general'?'overview':id:undefined;
     const githubView=action==='pulls'?{tab:'pulls',project}:action==='import'?{tab:'repositories',editImport:true}:action==='repositories'?{tab:'repositories'}:undefined;
+    const {mountSettings}=await import('./settings.js');
+    if(currentView!==navigation)return;
     if (!settingsPanel) settingsPanel=mountSettings($('settings-body'),async()=>{
       config=await get('config');
       if(!savedDraft&&config.general){$('mode').value=config.general.mode;$('build-type').value=config.general.buildType;}
@@ -843,16 +848,19 @@ async function loadEditableProjects(navigation,cached){
     area.replaceChildren(node('h3','Editable projects'),controls,rows);
   }catch(error){if(currentView===navigation)area.replaceChildren(node('p',error.message,'danger-text'));}
 }
-const applicationEditor=mountApplicationEditor({storage,activatePanel:name=>workspace.activate(name,{focus:false}),
+async function loadEditor(){
+  const {mountApplicationEditor}=await import('./application-editor.js');
+  return applicationEditor??=mountApplicationEditor({storage,activatePanel:name=>workspace.activate(name,{focus:false}),
   openProject:(type,id)=>navigate('edit/'+type+'/'+id),
   openSourceControl:id=>openSourceControl(id),openSettings:()=>navigate('settings'),
   openPullRequests:id=>navigate('settings/github/pulls/'+id),openImport:()=>navigate('settings/github/import'),
   modelChoices:()=>Object.entries(config?.routing??{}).filter(([id])=>id.startsWith('model:')).map(([id,item])=>[id,item.name])
 });
+}
 $('edit-application').onclick=()=>{if(run?.hasFiles)navigate('edit/run/'+run.id);};
 $('open-source-control').onclick=()=>openSourceControl();
 lifecycleChannel.onmessage=({data:id})=>{
-  if(activeProject===id&&applicationEditor.projectTrashed(id))navigate('history');
+  if(activeProject===id&&applicationEditor?.projectTrashed(id))navigate('history');
 };
 
 document.addEventListener('workspace:activated',event=>{

@@ -77,7 +77,7 @@ test('release to editor, provider recovery, history, restyling, undo and isolate
   assert.deepEqual(await repo.editor.assistant.history(second.id),[]);
   const handlers=[],output={},entries=[];
   const form={elements:{first:{valueAsNumber:6},second:{valueAsNumber:7},operator:{value:'×'}},addEventListener:(name,fn)=>handlers.push(fn)};
-  runInNewContext(historyCode,{document:{querySelector:name=>name==='form'?form:output,body:{append(){}},createElement:()=>({append:item=>entries.push(item.textContent)})}});
+  runInNewContext(historyCode,{document:{querySelector:name=>name==='form'?form:name==='output'?output:null,body:{append(){}},createElement:()=>({append:item=>entries.push(item.textContent)})}});
   for(const handler of handlers)handler({preventDefault(){}});
   assert.equal(output.value,'42');
   assert.deepEqual(entries,['42']);

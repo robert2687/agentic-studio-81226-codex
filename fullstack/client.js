@@ -80,6 +80,13 @@ function action(text,handler,className) {
 function renderTable() {
   const filter=query.value.trim().toLowerCase();
   const matches=records.filter(record=>!filter || Object.values(record.values).some(value=>String(value).toLowerCase().includes(filter)));
+  const chart=element('status-chart');
+  const statusField=resource.fields.find(field=>field.id==='status'&&field.type==='select');
+  chart.replaceChildren(...(statusField?.options??[]).map(label=>{
+    const total=matches.filter(item=>item.values.status===label).length;
+    const bar=node('meter');bar.max=Math.max(1,matches.length);bar.value=total;
+    const row=node('label',label+' '+total+' ');row.append(bar);return row;
+  }));
   element('record-count').textContent=filter?matches.length+' of '+records.length+' records':records.length+' records';
   element('empty-records').textContent=matches.length?'':filter?'No records match your search.':'Add your first record using the form.';
   table.hidden=!matches.length;
@@ -151,7 +158,7 @@ function openCollection(collection) {
   loadRecords();
 }
 element('collections').append(...schema.resources.map(collection=>{
-  const button=action(collection.label,()=>openCollection(collection),'collection');
+  const button=action(collection.label,()=>{if(location.hash==='#'+collection.id)openCollection(collection);else location.hash=collection.id;},'collection');
   button.dataset.resource=collection.id;
   return button;
 }));
@@ -178,4 +185,6 @@ form.addEventListener('submit',async event=>{
     if (resource===current) status(error.message,true);
   } finally { submit.disabled=false; }
 });
-openCollection(resource);
+function route(){openCollection(schema.resources.find(item=>'#'+item.id===location.hash)??schema.resources[0]);}
+window.addEventListener('hashchange',route);
+route();

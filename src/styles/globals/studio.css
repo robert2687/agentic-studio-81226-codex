@@ -246,3 +246,11 @@ body[data-interface=simple] .composer-footer{flex-wrap:wrap}
   #application .application-grid:not(:has(.application-inspector[data-panel-mode=docked])){grid-template-columns:clamp(240px,var(--application-files-width,29%),40%) minmax(0,1fr)}
 }
 @media(max-width:780px){.workflow-cards{grid-template-columns:1fr}}
+@media(max-width:760px){
+  body>.shell{transition:none;margin-inline-start:0}
+  #application .application-grid{display:flex;flex-direction:column;align-items:stretch}
+  #application .application-surface{order:-1}
+  #application .application-preview iframe[data-viewport]{width:100%;max-width:100%;height:50vh}
+  #application .application-toolbar{gap:8px}
+  .studio-status{overflow-x:auto}
+}

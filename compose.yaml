@@ -3,13 +3,19 @@ services:
     build: .
     init: true
     ports:
-      - "127.0.0.1:4173:4173"
+      - "127.0.0.1:${STUDIO_PORT:-4173}:4173"
     environment:
       STUDIO_SETTINGS_PASSWORD: ${STUDIO_SETTINGS_PASSWORD:?Set a local Studio password}
-      STUDIO_WORKER_SOCKET: /worker/run.sock
+      STUDIO_CREDENTIAL_KEY: ${STUDIO_CREDENTIAL_KEY:-}
+      STUDIO_LOW_RESOURCE: ${STUDIO_LOW_RESOURCE:-1}
     volumes:
       - studio-data:/data
-      - ./.studio-worker:/worker:ro
+    restart: "on-failure:3"
+    healthcheck:
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     read_only: true
     tmpfs:
       - /tmp:size=256m

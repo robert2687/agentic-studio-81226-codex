@@ -2,5 +2,6 @@
     "chat.permissions.default": "autoApprove",
     "circleci.notifications.mine": true,
     "circleci.languageServer.updatePolicy": "automatic",
-    "circleci.notifications.mute": true
+    "circleci.notifications.mute": true,
+    "markdown.validate.enabled": true
 }

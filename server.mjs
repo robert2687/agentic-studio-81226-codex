@@ -38,6 +38,9 @@ import { previewFullStack } from './fullstack/generator.mjs';
 import { publicHost } from './platform/cloudflare.mjs';
 const hostedDomain=publicHost(process.env);
 const port=Number(process.env.PORT ?? 4173);
+if(!Number.isInteger(port)||port<0||port>65535||process.env.PORT?.trim()==='')throw Error('Invalid PORT.');
+if(!['0','1',undefined].includes(process.env.STUDIO_LOW_RESOURCE))throw Error('STUDIO_LOW_RESOURCE must be 0 or 1.');
+const lowResource=process.env.STUDIO_LOW_RESOURCE==='1';
 const dir=process.env.STUDIO_DATA_DIR?pathToFileURL(resolve(process.env.STUDIO_DATA_DIR)+sep):new URL('.studio-data/',import.meta.url);
 const saved=new Map();
 const active=new Map();
@@ -102,7 +105,7 @@ function publicRun(run,detail=false) {
 
 async function startBuild(details,parentSignal){
   parentSignal?.throwIfAborted();
-  if(active.size>=3)throw new HttpProblem(429,'build_queue_full','Three runs are already in progress.');
+  if(active.size>=(lowResource?1:3))throw new HttpProblem(429,'build_queue_full','The active build limit was reached.');
   const run={...details,id:randomUUID(),title:'New build',createdAt:new Date().toISOString(),status:'running',completed:[],events:[],tokens:0};
   const controller=new AbortController();
   const signal=parentSignal?AbortSignal.any([parentSignal,controller.signal]):controller.signal;
@@ -110,7 +113,7 @@ async function startBuild(details,parentSignal){
   try{await persist(run);}
   catch(error){active.delete(run.id);throw error;}
   saved.set(run.id,run);
-  const completion=execute(run,signal,settings).then(()=>{
+  const completion=execute(run,signal,settings,{lowResource}).then(()=>{
     if(run.status==='failed')recordQuality({source:'build',execution:run.id,message:run.events.at(-1)?.text??'Application build failed.',
       stack:run.events.slice(-8).map(event=>event.text).join('\n')});
     return persist(run).then(()=>{
@@ -146,7 +149,7 @@ const library=createLibrary(libraryFile,{settings,projects:()=>sourceControl.sta
   agents:()=>orchestration.overview().agents});
 await chmod(libraryFile,0o600);
 const orchestrationFile=fileURLToPath(new URL('agents.sqlite',dir));
-const orchestration=createOrchestration(orchestrationFile,{pin:library.pin,models:settings.choices,onFailure:recordQuality,notify,runners:taskTools({
+const orchestration=createOrchestration(orchestrationFile,{concurrency:lowResource?2:4,pin:library.pin,models:settings.choices,onFailure:recordQuality,notify,runners:taskTools({
   library,settings,sourceControl,runAutomation,build:async({brief,buildType},signal)=>{
     settings.enforceWorkflow('generate');
     const {run,completion}=await startBuild(normalize({brief,buildType,mode:'fast',route:'local'},settings),signal);
@@ -284,6 +287,9 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='GET' && path==='/api/health') return send(res,200,{status:'ok',runtime:'Agentic Studio',...(hostedDomain?{publicHost:hostedDomain}:{}),port:server.address()?.port??port});
     if(req.method==='GET' && path==='/api/config') return send(res,200,{startLocalSession:!process.env.STUDIO_SETTINGS_PASSWORD&&!settingsApi.authorized(req),routing:routing(settings),defaultRoute:settings.profile().defaultModel,general:settings.general(),stages,prompts:promptNames});
+    if(process.env.STUDIO_SETTINGS_PASSWORD&&(path==='/api/runs'||path.startsWith('/api/runs/'))){
+      requireSession(req,settingsApi.authorized,'Unlock Settings to access builds.');
+    }
     if(req.method==='GET' && path==='/api/runs') return send(res,200,[...saved.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(run=>publicRun(run)));
     if(req.method==='GET' && path.startsWith('/api/prompts/')) {
       const name=path.split('/').at(-1);

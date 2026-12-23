@@ -1,0 +1,6 @@
+services:
+  studio:
+    environment:
+      STUDIO_WORKER_SOCKET: /worker/run.sock
+    volumes:
+      - ./.studio-worker:/worker:ro

@@ -384,7 +384,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
   function frameFor(html,visual=false){
     const frame=make('iframe');
     frame.title=visual?'Select a visible component':'Isolated application preview';
-    frame.setAttribute('sandbox','allow-scripts');
+    frame.setAttribute('sandbox','allow-scripts allow-forms');
     frame.referrerPolicy='no-referrer';
     frame.src='/api/editor/'+path('preview')+'?'+new URLSearchParams({entry:html,revision:String(refreshToken),...(visual?{visual:'1'}:{})});
     frame.dataset.viewport=visual?'desktop':viewport;

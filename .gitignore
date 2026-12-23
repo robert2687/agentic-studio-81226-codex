@@ -20,3 +20,5 @@ node_modules/
 *.tfplan
 
 .studio-worker/
+
+/qa-results/
