@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { compile } from 'tailwindcss';
 import { build, transform } from 'esbuild';
 import { parse, serialize } from 'parse5';
 import { format } from 'prettier';
@@ -57,12 +60,19 @@ function workspaceAsset(value,from='',editable=true){
     return editable?requireEditable(path):filePath(path);
   }catch{return null;}
 }
-async function browserScript(source,path,read,files){
+// Only Studio's pinned browser libraries may enter esbuild's filesystem namespace.
+const libraries=new Set(['react','react/jsx-runtime','react-dom','react-dom/client','lucide-react']);
+async function browserScript(source,path,read,files,markup){
+  const sources=[source,markup];
+  let tailwind=false;
   const loaders={...scriptTypes,'.json':'json','.css':'css'};
   const output=await build({stdin:{contents:source,sourcefile:path,loader:scriptTypes[extname(path)]??'js'},
+    jsx:'automatic',minify:true,legalComments:'inline',
     bundle:true,outfile:'preview.js',write:false,platform:'browser',format:'iife',target:'es2020',logLevel:'silent',
     plugins:[{name:'project-files-only',setup(context){
       context.onResolve({filter:/.*/},async args=>{
+        if(args.namespace==='file')return;
+        if(libraries.has(args.path))return {path:fileURLToPath(import.meta.resolve(args.path))};
         if(!args.path.startsWith('.')&&!args.path.startsWith('/'))return {errors:[{text:'Package import '+JSON.stringify(args.path)+' requires an isolated project build.'}]};
         const name=workspaceAsset(args.path,args.importer==='\u003cstdin>'?path:args.importer||path,false);
         const candidates=name?(loaders[extname(name)]?[name]:
@@ -75,12 +85,27 @@ async function browserScript(source,path,read,files){
         }
         return {errors:[{text:'Preview cannot resolve '+args.path+' from '+(args.importer||path)}]};
       });
-      context.onLoad({filter:/.*/,namespace:'studio-source'},async args=>({contents:await read(args.path),
-        loader:loaders[extname(args.path)]}));
+      context.onLoad({filter:/.*/,namespace:'studio-source'},async args=>{
+        const loader=loaders[extname(args.path)];
+        let contents=await read(args.path);
+        if(loader==='css'){
+          contents=contents.replace(/@import\s+["']tailwindcss["']\s*;/g,()=>{
+            tailwind=true;
+            return '';
+          });
+        }else sources.push(contents);
+        return {contents,loader};
+      });
     }}]});
-  return {code:output.outputFiles.find(file=>file.path.endsWith('.js')).text,
-    css:output.outputFiles.find(file=>file.path.endsWith('.css'))?.text};
-
+  let css=output.outputFiles.find(file=>file.path.endsWith('.css'))?.text;
+  if(tailwind){
+    const base=await readFile(new URL(import.meta.resolve('tailwindcss/index.css')),'utf8');
+    const compiler=await compile(base+'\n'+(css??''));
+    const tokens=new Set(sources.join(' ').match(/[^\s"'`<>\x7b\x7d]+/g));
+    if(tokens.size>50000)throw Error('Too many Tailwind candidates for inline preview.');
+    css=compiler.build([...tokens]);
+  }
+  return {code:output.outputFiles.find(file=>file.path.endsWith('.js')).text,css};
 }
 
 const previewBootstrap=visual=>`(() => {
@@ -109,7 +134,8 @@ function rawElement(tag,contents){
 }
 
 export async function renderWorkingPreview(entry,read,{fullStack=false,visual=false,files}={}){
-  const document=parse(await read(entry));
+  const markup=await read(entry);
+  const document=parse(markup);
   const html=document.childNodes.find(node=>node.tagName==='html');
   const head=html.childNodes.find(node=>node.tagName==='head');
   const body=html.childNodes.find(node=>node.tagName==='body');
@@ -141,6 +167,7 @@ export async function renderWorkingPreview(entry,read,{fullStack=false,visual=fa
       if(['base','iframe','frame','frameset','object','embed'].includes(node.tagName)||node.tagName==='meta'&&attributes['http-equiv'])continue;
       if(node.tagName==='link'){
         if(attributes.rel==='stylesheet'){
+          if(attributes.href?.startsWith('https://fonts.googleapis.com/'))continue;
           try{
             const href=workspaceAsset(attributes.href,entry);
             if(!href||extname(href)!=='.css')throw Error('Preview stylesheets must be local CSS files.');
@@ -156,7 +183,7 @@ export async function renderWorkingPreview(entry,read,{fullStack=false,visual=fa
             if(!name)throw Error('Preview scripts must be local project files.');
             const source=attributes.src?await readAsset(name):node.childNodes.map(child=>child.value??'').join('');
             const isModule=attributes.type==='module'||['.ts','.tsx','.jsx'].includes(extname(name));
-            const {code,css}=isModule?await browserScript(source,name,readAsset,files):await transform(source,{loader:'js',sourcefile:name,logLevel:'silent'});
+            const {code,css}=isModule?await browserScript(source,name,readAsset,files,markup):await transform(source,{loader:'js',sourcefile:name,logLevel:'silent'});
             if(css)safe.push(rawElement('style',css));
             if(attributes.defer!==undefined||attributes.type==='module')scripts.push(rawElement('script',code));
             else safe.push(rawElement('script',code));

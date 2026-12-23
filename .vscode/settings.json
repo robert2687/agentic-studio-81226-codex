@@ -1,3 +1,6 @@
 {
-    "chat.permissions.default": "autoApprove"
+    "chat.permissions.default": "autoApprove",
+    "circleci.notifications.mine": true,
+    "circleci.languageServer.updatePolicy": "automatic",
+    "circleci.notifications.mute": true
 }

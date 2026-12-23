@@ -22,10 +22,14 @@
     "acorn-walk": "8.3.5",
     "diff": "9.0.0",
     "esbuild": "0.28.2",
+    "lucide-react": "0.546.0",
     "mysql2": "3.27.0",
     "parse5": "8.1.1",
     "pg": "8.23.1",
     "prettier": "3.10.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5",
     "yaml": "2.9.1"
   },
   "devDependencies": {
