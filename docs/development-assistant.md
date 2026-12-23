@@ -16,14 +16,14 @@ Open an editable working project and expand **AI Assistant** in the file explore
 The dispatcher uses fixed handlers. Model text has no shell or tool execution privileges. Editor paths below are relative to `/api/editor/projects/{projectId}/`.
 
 | Method and path | Request and result |
-|---|---|
+| --- | --- |
 | GET conversation | Project messages with roles and timestamps |
 | POST chat | Mode, model, instruction, paths, optional selection, memory references and diagnostics, explicit sharing confirmation. Returns messages and optional proposal with diffs. The model workflow has a 120 second deadline. |
 | POST reject-proposal | Invalidate a proposal ID |
-| POST apply-proposal | Proposal ID and explicit confirmation. Returns changed paths, snapshot ID and readback checks. |
+| POST apply-proposal | Proposal ID and explicit confirmation. Returns changed paths, snapshot ID and checks on the saved files. |
 | POST clear-chat | Remove the project conversation |
 | POST vite-build | Explicit approval for locked dependency installation and isolated Vite preview. Install timeout 120 seconds, offline build timeout 90 seconds. Returns preview URL or error. |
-| GET preview | Saved HTML preview in a sandboxed frame |
+| GET preview | Saved HTML preview in an isolated frame |
 | POST /api/quality/projects/{id}/run | Explicit confirmation and discovered test paths. Returns a queued run ID. |
 | GET /api/quality/runs/{id} | Status, case results, summary and logs |
 | POST /api/quality/runs/{id}/stop | Request cancellation of a queued or running test |
