@@ -220,7 +220,7 @@ export async function execute(run,signal,settings) {
     async orchestrate() {
       if(run.attachments.some(file=>acceptImage.test(file.type)) && !(run.route==='agent'||run.route.startsWith('model:')?settings?.vision(run.route):routing(settings)[run.route].vision)) throw Error('Screenshots require a configured vision-capable model route. Choose one in Settings or remove the screenshot.');
       const budget=modes[run.mode];
-      event(run,run.route==='local'?'Built-in generator selected. No model calls required.':'Model available with up to '+budget.output*budget.retries+' generated tokens.');
+      event(run,run.route==='local'?'Built-in generator selected. No model calls required.':'Model routing selected with a generation budget of up to '+budget.output*budget.retries+' tokens.');
     },
     async plan() {
       const context=[...run.attachments.filter(file=>file.type==='text/plain').map(file=>file.name+'\n'+file.data),await repositoryContext(run.repository,signal)].join('\n').slice(0,32000);

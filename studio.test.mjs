@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createSourceControl } from './source-control/github.mjs';
-import { navRoute,resolveRoute } from './src/app/AppRouter.js';
+import { filterProjects } from './src/features/projects/projects.js';
+import { navRoute,primarySection,resolveRoute } from './src/app/AppRouter.js';
 import { studioDashboard } from './src/services/api/dashboard.mjs';
 
 const id='953c85b6-2a7c-498d-ac8a-f29e8db545bd';
@@ -55,4 +56,24 @@ test('dashboard preserves unknown accounting and excludes credential filenames f
   assert.equal(Object.hasOwn(overview.projects[0],'account'),false);
   assert.deepEqual((await dashboard.search('index')).results,[{label:'Sample / src/index.js',route:'edit/project/'+id+'?file=src%2Findex.js',kind:'File'}]);
   assert.deepEqual((await dashboard.search('.env')).results,[]);
+});
+
+test('Deep links select the primary sidebar section without rewriting destinations',()=>{
+  for(const [section,routes] of Object.entries({
+    home:['home'],history:['history'],studio:['studio','run/'+id,'edit/project/'+id,'technical','quality','library/knowledge'],
+    workflows:['command','orchestration','workflows/deployment'],settings:['settings/runtime','settings/github/import']
+  })){
+    for(const route of routes)assert.equal(primarySection(...resolveRoute(route)),section,route);
+  }
+});
+
+test('Local, linked and favorite collections keep archived projects separate',()=>{
+  const items=[{id:'local'},{id:'remote',remote:{}},{id:'linked',origin:'linked'},{id:'old',archivedAt:1}];
+  const ids=(collection,mode='active')=>filterProjects(items,mode,collection,key=>key==='local'||key==='old').map(item=>item.id);
+  assert.deepEqual(ids('local'),['local']);
+  assert.deepEqual(ids('github'),['remote','linked']);
+  assert.deepEqual(ids('favorites'),['local']);
+  assert.deepEqual(ids('all'),['local','remote','linked']);
+  assert.deepEqual(ids('favorites','archived'),['old']);
+  assert.deepEqual(filterProjects([{id:'deleted'}],'trash','favorites'),[{id:'deleted'}]);
 });

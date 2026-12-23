@@ -1,5 +1,5 @@
 import { withLocalSession } from '../../app/AppProviders.js';
-import { button, element, formatDate, glyph, link } from '../ui/elements.js';
+import { button, element, formatDate, glyph, link, projectDialog } from '../ui/elements.js';
 import { openProjectRoute, projectDetails, updateProject } from '../../features/projects/projects.js';
 import { githubUrl } from '../../features/github/repositories.js';
 import { agentDirectory, agentStatus } from '../../features/agents/agents.js';
@@ -20,59 +20,28 @@ const pill=(text,tone='')=>{
   const item=element('span',text,'studio-pill');
   item.dataset.tone=tone;return item;
 };
-function iconLink(title,description,icon,route,run){
-  const inner=element('div');inner.append(element('strong',title),element('small',description));
-  const item=route==='clone'?button('',()=>run(route),'studio-quick-action'):link('',route,'studio-quick-action');
-  item.append(glyph(icon),inner,glyph('arrow'));return item;
-}
 const tone=status=>['PASSED','COMPLETED','READY'].includes(status)?'good':
   ['FAILED','CANCELLED'].includes(status)?'bad':['WARNING','RUNNING','QUEUED','WAITING_APPROVAL'].includes(status)?'warn':'';
-function detailsDialog(title,content,onSubmit,submit){
-  const modal=element('dialog',undefined,'studio-palette studio-project-dialog');
-  modal.setAttribute('aria-label',title);
-  const form=element('form'),feedback=note('');
-  feedback.role='status';
-  const actions=element('div',undefined,'studio-actions');
-  const apply=element('button',submit,'primary');apply.type='submit';
-  actions.append(button('Cancel',()=>modal.close()),apply);
-  form.append(content,feedback,actions);modal.append(element('h2',title),form);
-  document.body.append(modal);
-  modal.onclose=()=>modal.remove();
-  form.onsubmit=async event=>{
-    event.preventDefault();apply.disabled=true;
-    try{await onSubmit();modal.close();}
-    catch(error){feedback.textContent=error.message;apply.disabled=false;}
-  };
-  modal.showModal();
-}
-
-export function mountDashboard(root,{run,icons}){
+export function mountDashboard(root,{run,clone,icons}){
   let pending,selection,details,days=7,showArchived=false,page=0,state,generation=0;
   const hero=element('section',undefined,'studio-hero');
   const brand=element('div',undefined,'studio-hero-label');brand.append(glyph('spark'),element('span','AGENTIC STUDIO'));
   hero.append(brand,element('h1','Build, edit and deploy with AI agents'),
     element('p','Generate applications, evolve existing projects, and ship faster with specialized AI agents.'));
   const actions=element('div',undefined,'studio-actions');
-  actions.append(link('Create New App','studio','primary'),button('Clone GitHub Repo',()=>run('clone')),
-    link('Open Project','history','studio-control'));
+  actions.append(link('Create application','studio','primary'),link('Open project','history','studio-control'),
+    button('Clone GitHub Repository',clone),link('Import project','settings/github/import','studio-control'),link('Templates','workflows/templates','studio-control'),
+    link('Run tests','quality','studio-control'),link('Deploy','workflows/deployment','studio-control'));
   hero.append(actions);
-  const quick=widget('Quick Actions'),projects=widget('Recent Projects',['Project Explorer','history']),
+  const projects=widget('Recent Projects',['Project Explorer','history']),
     agents=widget('Active Agents',['Manage agents',agentDirectory]),health=widget('Project Health',['Open reports','command']),
     usage=widget('AI Usage & Cost',['Usage details','settings/usage']),activity=widget('Recent Activity',['Command Center','command']),
     architecture=widget('Project Architecture',['Technical Studio','technical']);
   const layout=element('div',undefined,'studio-dashboard-grid');
   for(const item of [projects,agents,health,usage,activity,architecture])layout.append(item.card);
-  const quickList=element('div',undefined,'studio-quick-grid');
-  quickList.append(...[
-    ['Generate App','Start from a product brief','spark','studio'],
-    ['Edit Existing App','Open an editable project','code','history'],
-    ['Clone from GitHub','Import a Git working copy','git','clone'],
-    ['Run Tests','Open Testing & Debugging','check','quality'],
-    ['Deploy','Review deployment targets','flow','workflows/deployment']
-  ].map(item=>iconLink(...item,run)));
-  quick.body.append(quickList);
+  for(const item of [agents,usage,architecture])item.card.classList.add('advanced-widget');
   const message=note('');message.setAttribute('role','status');
-  root.replaceChildren(hero,quick.card,message,layout);
+  root.replaceChildren(hero,message,layout);
   icons(root);
   async function changeProject(project,action,name){
     const changed=await updateProject(project.id,{action,name,confirm:action==='trash'});
@@ -87,11 +56,11 @@ export function mountDashboard(root,{run,icons}){
       const name=element('input');name.required=true;name.maxLength=100;
       name.value=action==='duplicate'?project.name+' copy':project.name;
       label.append(element('span','Project name'),name);
-      detailsDialog(title,label,()=>changeProject(project,action,name.value),title);
+      projectDialog(title,'',[label],title,()=>changeProject(project,action,name.value));
     }else{
-      const text=action==='trash'?'Move '+project.name+' to Recently Deleted? Its files remain in Studio for recovery.':
+      const text=action==='trash'?'Move '+project.name+' to Trash? Its files remain in Studio for recovery.':
         action==='archive'?'Archive '+project.name+'? You can restore it later.':'Restore '+project.name+' to Recent Projects?';
-      detailsDialog(title,note(text),()=>changeProject(project,action),title);
+      projectDialog(title,text,[],title,()=>changeProject(project,action));
     }
   }
   function renderProjects(){
@@ -117,7 +86,7 @@ export function mountDashboard(root,{run,icons}){
       infoTop.append(glyph('projects'),project.deletedAt?element('strong',project.name):link(project.name,openProjectRoute(project.id),'studio-link'));
       if(project.id===selection)infoTop.append(pill('Selected'));
       const expanded=details?.id===project.id?details:null;
-      const metadata=[project.deletedAt?'Recently deleted':project.archivedAt?'Archived':project.repository?'GitHub repository':project.run?'Generated application':'Local project',
+      const metadata=[project.deletedAt?'Trash':project.archivedAt?'Archived':project.repository?'GitHub repository':project.run?'Generated application':'Local project',
         expanded?.branch??project.branch,expanded?.stack?.join(', '),expanded?.status,expanded?.updatedAt?formatDate(expanded.updatedAt):null].filter(Boolean).join(' · ');
       info.append(infoTop,element('small',metadata,'studio-muted'));
       item.append(info);

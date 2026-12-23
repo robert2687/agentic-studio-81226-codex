@@ -1,16 +1,8 @@
+import { element as node,actionButton as button } from '/src/components/ui/elements.js';
 const modes={architecture:'Architecture',database:'Database',api:'API Client',ai:'AI Review'};
 const readable={architecture:'Explain architecture',dependencies:'Analyze dependencies',refactoring:'Suggest refactoring',
   sql:'Generate SQL',contract:'Review API contract',tests:'Generate API tests'};
 const methods=['GET','POST','PUT','PATCH','DELETE'];
-function node(tag,text,className){
-  const element=document.createElement(tag);
-  if(text!==undefined)element.textContent=text;
-  if(className)element.className=className;
-  return element;
-}
-function button(text,action,style='subtle'){
-  const control=node('button',text,style);control.type='button';control.onclick=()=>action(control);return control;
-}
 function input(value='',type='text'){const control=node('input');control.type=type;control.value=value??'';return control;}
 function area(value='',rows=5){const control=node('textarea');control.value=value;control.rows=rows;control.spellcheck=false;return control;}
 function check(checked){const control=input('','checkbox');control.checked=Boolean(checked);return control;}

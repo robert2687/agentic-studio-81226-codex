@@ -225,7 +225,7 @@ export function createQuality(filename,{sourceControl,runner,findRelease,runAuto
     runner.cleanup?.(item.id).catch(()=>{});
   }
   schedule();
-  return {record,reportClient,view,inspect,propose,apply,start,stop,runById,runtime:async()=>{const [node,browser]=await Promise.all([runner.status(),runner.status({browser:true})]);return {node,browser};},close(){
+  return {hasActiveProject:id=>Boolean(db.prepare("SELECT 1 FROM qa_runs WHERE project=? AND status IN ('QUEUED','RUNNING') LIMIT 1").get(id)),record,reportClient,view,inspect,propose,apply,start,stop,runById,runtime:async()=>{const [node,browser]=await Promise.all([runner.status(),runner.status({browser:true})]);return {node,browser};},close(){
     stopped=true;for(const controller of active.values())controller.abort();db.close();
   }};
 }

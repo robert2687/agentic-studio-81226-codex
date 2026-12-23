@@ -1,20 +1,9 @@
+import { element as make,actionButton as button,downloadText } from '/src/components/ui/elements.js';
 import { enhanceEditor } from './appearance.js';
 import { renderDiff } from './github.js';
 
-const modes={visual:'Visual Editor',code:'Code Editor',ai:'AI Editor',preview:'Live Preview'};
+const modes={code:'Code',visual:'Visual',preview:'Preview',ai:'AI Assistant'};
 const properties={'color':'Text color','background-color':'Background','padding':'Padding','margin':'Margin','gap':'Gap','width':'Width','height':'Height','font-family':'Font family','font-size':'Font size','font-weight':'Font weight','border-radius':'Corner radius'};
-const make=(tag,text,className)=>{
-  const element=document.createElement(tag);
-  if(text!==undefined)element.textContent=text;
-  if(className)element.className=className;
-  return element;
-};
-function button(text,action,style='subtle'){
-  const control=make('button',text,style);
-  control.type='button';
-  control.onclick=()=>action(control);
-  return control;
-}
 function field(name,input){
   const element=make('label',undefined,'config-field');
   element.append(make('span',name),input);
@@ -54,6 +43,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
   let active='',openTabs=[],project,mode='code',selection='',viewport='desktop',entry='',sequence=0;
   let editorText,previewFrame,refreshToken=0,visualRequest=0,busy=false;
   let issues=[],runtime=[],filter='';
+  const assistantHistory=[];
   let aiPaths=new Set(),aiInstruction='',aiModel='',proposal=null;
   let versionChoice='',snapshotChoice='';
   const path=verb=>'projects/'+project.project.id+(verb?'/'+verb:'');
@@ -64,7 +54,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     area.status.classList.toggle('error',error);
   };
   function remember(){
-    if(project)storage.write('agentic-editor-'+project.project.id,JSON.stringify({active,openTabs,mode,selection,viewport,entry}));
+    if(project)storage.write('agentic-editor-'+project.project.id,JSON.stringify({active,openTabs,mode,selection,viewport,entry,assistantOpen}));
   }
   function stored(id){
     try{return JSON.parse(storage.read('agentic-editor-'+id)??'{}')??{};}catch{return {};}
@@ -103,6 +93,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     }
     if(busy&&project){openProject('project',project.project.id);return;}
     if(dirty()&&!window.confirm('Open another project and discard unsaved editor changes?')){openProject('project',project.project.id);return;}
+    assistantHistory.length=0;
     documents.clear();
     project=null;
     area.title.textContent='Edit Application';
@@ -115,7 +106,8 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       if(generation!==sequence)return;
       project=info;
       const previous=stored(info.project.id);
-      mode=Object.hasOwn(modes,previous.mode)?previous.mode:'code';
+      assistantOpen=previous.mode==='ai'||previous.assistantOpen===true;
+      mode=Object.hasOwn(modes,previous.mode)&&previous.mode!=='ai'?previous.mode:'code';
       viewport=['desktop','tablet','mobile'].includes(previous.viewport)?previous.viewport:'desktop';
       entry=info.files.includes(previous.entry)?previous.entry:info.entry;
       active=info.files.includes(file)?file:info.files.includes(previous.active)?previous.active:entry||info.files[0]||'';
@@ -155,6 +147,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
   }
   async function refresh(changed=[]){
     project=await request(path());
+    builtPreviews.delete(project.project.id);
     for(const name of changed)documents.delete(name);
     openTabs=openTabs.filter(name=>project.files.includes(name));
     if(!project.files.includes(active))active=project.entry||project.files[0]||'';
@@ -172,6 +165,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     const nav=make('nav',undefined,'application-modes');
     nav.setAttribute('aria-label','Editor modes');
     for(const [key,name] of Object.entries(modes)){
+      if(key==='ai')continue;
       const control=button(name,()=>switchMode(key));
       control.setAttribute('aria-pressed',String(mode===key));
       nav.append(control);
@@ -182,11 +176,18 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     const undo=button('Undo',control=>handle(control,()=>historyStep('undo')));
     const redo=button('Redo',control=>handle(control,()=>historyStep('redo')));
     undo.disabled=!project.undo;redo.disabled=!project.redo;
-    area.toolbar.replaceChildren(nav,row(save,button('Save As',saveAs),undo,redo,
+    const more=make('details',undefined,'studio-project-menu');
+    const actions=make('div');
+    actions.onclick=event=>{if(event.target.closest('button'))more.open=false;};
+    more.append(make('summary','More'),actions);
+    actions.append(button('Save As',saveAs),
+      ...(current()?[button('Download current file',()=>downloadText(active,current().draft))]:[]),
+      button('Deploy',()=>{location.hash='workflows/deployment';}),
       button('Versions',openVersions),button('Import Project',openImport),button('Source Control',()=>openSourceControl(project.project.id)),
       button('Testing & Debugging',()=>{location.hash='quality/'+project.project.id;}),
       button('Technical Studio',()=>{location.hash='technical/'+project.project.id;}),
-      ...(project.project.remote?[button('Pull Requests',()=>openPullRequests(project.project.id))]:[])));
+      ...(project.project.remote?[button('Pull Requests',()=>openPullRequests(project.project.id))]:[]));
+    area.toolbar.replaceChildren(nav,row(save,undo,redo,more));
   }
   function fileExplorer(){
     const search=input(filter,'search');
@@ -212,6 +213,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     if(!doc||doc.saved===doc.draft)return;
     const contents=doc.draft;
     const result=await request(path('file'),'PUT',{path:name,contents,expected:doc.saved});
+    builtPreviews.delete(project.project.id);
     doc.saved=contents;issues=result.issues;
     Object.assign(project,result);
     if(!project.files.includes(name))project.files=[...project.files,name].sort();
@@ -245,14 +247,52 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     }
     return bar;
   }
+  const wide=matchMedia('(min-width:1200px)');
+  let assistantOpen=false;
+  function pausePreview(){
+    previewFrame?.remove();
+    previewFrame=undefined;
+  }
+  function updateSidePreview(){
+    if(!project||mode!=='code'||document.getElementById('application').hidden)return;
+    const host=area.inspector.querySelector('.side-preview');
+    if(!host)return;
+    if(wide.matches&&project.entry){
+      area['inspector-title'].textContent='Live Preview';
+      renderPreview(host);
+    }else{
+      pausePreview();
+      host.replaceChildren();
+      area['inspector-title'].textContent='Inspector';
+    }
+  }
+  wide.addEventListener('change',updateSidePreview);
   function render(){
     editorText=undefined;previewFrame=undefined;
     area['inspector-title'].textContent=mode==='ai'?'AI Assistant':mode==='visual'?'Properties':'Inspector';
     area.inspector.replaceChildren();
+    area.files.querySelector('.assistant-context')?.remove();
+    const assistant=make('details',undefined,'assistant-context');
+    assistant.open=assistantOpen||mode==='ai';
+    assistant.ontoggle=()=>{if(assistant.isConnected){assistantOpen=assistant.open;remember();}};
+    assistant.append(make('summary','AI Assistant'));
+    area.files.prepend(assistant);
+    const fillAssistant=()=>{
+      if(assistant.open&&!assistant.querySelector('textarea'))renderAI(assistant);
+    };
+    assistant.addEventListener('toggle',fillAssistant);
+    fillAssistant();
     if(mode==='preview'){renderPreview();return;}
-    if(mode==='ai'){renderAI();return;}
+    if(mode==='ai'){
+      area.inspector.append(make('p','Review the changes before applying them.'));
+      return;
+    }
     if(mode==='visual'){renderVisual();return;}
     renderCode();
+    const find=make('details',undefined,'editor-search');
+    find.append(make('summary','Find & replace'),...area.inspector.childNodes);
+    area.inspector.replaceChildren(find,make('div',undefined,'side-preview'));
+    updateSidePreview();
   }
   function renderCode(){
     area.surface.replaceChildren(tabs());
@@ -338,11 +378,11 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     return frame;
   }
   const builtPreviews=new Map();
-  function renderPreview(){
+  function renderPreview(target=area.surface){
     const html=project.files.filter(name=>/\.html$/i.test(name));
-    if(!html.length){area.surface.replaceChildren(make('p','This project has no HTML entry. Open its source in Code Editor.','config-description'));return;}
+    if(!html.length){target.replaceChildren(make('p','This project has no HTML entry. Open its source in Code Editor.','config-description'));return;}
     const picker=options(html.map(name=>[name,name]),entry||html[0]);
-    picker.onchange=()=>{entry=picker.value;remember();renderPreview();};
+    picker.onchange=()=>{entry=picker.value;remember();renderPreview(target);};
     const display=options([['desktop','Desktop'],['tablet','Tablet'],['mobile','Mobile']],viewport);
     const frame=frameFor(picker.value);
     const id=project.project.id;
@@ -351,8 +391,8 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
     display.onchange=()=>{viewport=display.value;frame.dataset.viewport=viewport;remember();};
     const stage=make('div',undefined,'application-preview');
     stage.append(frame);
-    area.surface.replaceChildren(row(field('HTML entry',picker),field('Viewport',display),
-      button('Refresh',()=>{refreshToken++;renderPreview();}),
+    target.replaceChildren(row(field('HTML entry',picker),field('Viewport',display),
+      button('Refresh',()=>{refreshToken++;renderPreview(target);}),
       ...(project.files.includes('package-lock.json')?[button('Build Vite Preview',async control=>{
         if(!window.confirm('Install locked npm packages and build the saved project in Docker? The build runs offline without host credentials.'))return;
         control.disabled=true;status('Building an isolated Vite preview…');
@@ -362,14 +402,15 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
           const result=await response.json();
           if(!response.ok)throw Error(result.error);
           builtPreviews.set(id,result.url);
-          if(project?.project.id===id&&mode==='preview'){renderPreview();status('Isolated Vite preview built.');}
+          if(project?.project.id===id&&stage.isConnected){renderPreview(target);status('Isolated Vite preview built.');}
         }catch(error){if(project?.project.id===id)status(error.message,true);}
         finally{control.disabled=false;}
       },'primary')]:[]),
-      ...(built?[button('Source Preview',()=>{builtPreviews.delete(id);renderPreview();})]:[]),
+      ...(built?[button('Source Preview',()=>{builtPreviews.delete(id);renderPreview(target);})]:[]),
+      button('Stop',()=>{pausePreview();stage.replaceChildren(button('Run preview',()=>renderPreview(target)));}),
       button('Full screen',()=>stage.requestFullscreen().catch(error=>status(error.message,true)))),
       stage);
-    area.inspector.replaceChildren(make('p','Preview uses saved source in an isolated frame. Project servers and external requests are unavailable.','config-description'));
+    if(target===area.surface)area.inspector.replaceChildren(make('p','Preview uses saved source in an isolated frame. Project servers and external requests are unavailable.','config-description'));
   }
   function renderVisual(){
     const html=project.files.filter(name=>/\.html$/i.test(name));
@@ -445,13 +486,21 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       area.inspector.append(row(field('New component',picker),button('Add',()=>update('add',picker.value))));
     }
   }
-  function renderAI(){
+  function renderAI(host){
     const intro=make('p','Select up to eight files and ask for a targeted edit. Review the proposed changes before applying them.','config-description');
     const models=modelChoices();
     const model=options([['','Choose configured model'],...models],aiModel);
     model.onchange=()=>{aiModel=model.value;};
     const instruction=make('textarea');instruction.value=aiInstruction;instruction.rows=5;
     instruction.oninput=()=>{aiInstruction=instruction.value;};
+    if(assistantHistory.length){
+      const recent=make('details');
+      recent.append(make('summary','Recent requests'));
+      for(const item of assistantHistory){
+        recent.append(button(item,()=>{aiInstruction=instruction.value=item;instruction.focus();}));
+      }
+      host.append(recent);
+    }
     const approved=input('','checkbox');
     const files=make('div',undefined,'application-file-list');
     for(const name of project.files){
@@ -460,24 +509,31 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       files.append(field(name,check));
     }
     if(!aiPaths.size&&active){aiPaths.add(active);const first=[...files.querySelectorAll('label')].find(label=>label.textContent===active);if(first)first.querySelector('input').checked=true;}
-    area.inspector.append(field('Configured model',model),field('Edit request',instruction),make('h3','Files to share'),files,
+    host.append(intro,field('Configured model',model),field('Edit request',instruction),make('h3','Files to share'),files,
       field('Allow sending these saved files to the selected model',approved),row(button('Propose changes',control=>handle(control,async()=>{
         if(!approved.checked)throw Error('Confirm sharing the selected files.');
         if([...aiPaths].some(name=>documents.get(name)?.saved!==documents.get(name)?.draft))throw Error('Save selected files before sharing them with the model.');
         status('Waiting for the configured model…');
-        proposal=await request(path('propose'),'POST',{model:model.value,instruction:instruction.value,paths:[...aiPaths],confirm:true});
+        const prompt=instruction.value;
+        proposal=await request(path('propose'),'POST',{model:model.value,instruction:prompt,paths:[...aiPaths],confirm:true});
+        assistantHistory.unshift(prompt);
+        if(assistantHistory.length>8)assistantHistory.pop();
         status(proposal.changes.length?'Review the proposed file changes.':'The model returned no changes.');
-        renderAI();
+        switchMode('ai');
       }),'primary')));
-    area.surface.replaceChildren(intro);
+    if(mode!=='ai'){
+      if(proposal?.changes.length)host.append(button('Review proposal',()=>switchMode('ai')));
+      return;
+    }
+    area.surface.replaceChildren(make('h3','AI review'));
     if(proposal?.changes.length){
       area.surface.append(make('h3','Proposed changes from '+proposal.model),diffs(proposal.changes),
         row(button('Apply approved changes',control=>handle(control,async()=>{
           if(proposal.changes.some(change=>documents.get(change.path)?.saved!==documents.get(change.path)?.draft))throw Error('Save or discard local edits to these files before applying the proposal.');
           const result=await request(path('apply-proposal'),'POST',{proposal:proposal.proposal,confirm:true});
           issues=proposal.changes.flatMap(change=>change.issues??[]);proposal=null;
-          await refresh(result.changed);status('Applied and validated '+result.changed.length+' file changes.');
-        }),'primary'),button('Reject proposal',()=>{proposal=null;renderAI();status('Proposal rejected.');})));
+          mode='code';await refresh(result.changed);status('Applied and validated '+result.changed.length+' file changes.');
+        }),'primary'),button('Reject proposal',()=>{proposal=null;switchMode('code');status('Proposal rejected.');})));
     }
   }
   function diffs(changes){
@@ -579,6 +635,7 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       else editorText.removeAttribute('aria-invalid');
       editorText.dispatchEvent(new Event('editor-diagnostics'));
     }
+    area.diagnostics.dataset.empty=String(!issues.length&&!runtime.length);
     area.diagnostics.replaceChildren(...issues.map(issue=>{
       const item=button(issue.path+(issue.line?':'+issue.line:'')+' · '+issue.message,control=>handle(control,async()=>{
         if(active!==issue.path||mode!=='code')await selectFile(issue.path,{selectMode:true});
@@ -589,6 +646,28 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       }),issue.severity==='error'?'subtle error':'subtle');
       return item;
     }),...runtime.map(message=>make('p',message,'error')));
+    if(project){
+      const id=project.project.id;
+      const tools=row(button('Tests',()=>{location.hash='quality/'+id;}),button('Git changes',()=>openSourceControl(id)));
+      if(project.project.run){
+        const runId=project.project.run;
+        const log=make('details');
+        log.append(make('summary','Build log'));
+        log.ontoggle=async()=>{
+          if(!log.open||log.childElementCount>1)return;
+          const output=make('pre','Loading build events…');
+          log.append(output);
+          try{
+            const response=await fetch('/api/runs/'+encodeURIComponent(runId));
+            if(!response.ok)throw Error('Build log unavailable.');
+            const data=await response.json();
+            output.textContent=data.events.map(event=>event.text).join('\n')||'No events recorded.';
+          }catch(error){output.textContent=error.message;}
+        };
+        tools.append(log);
+      }
+      area.diagnostics.prepend(tools);
+    }
     if(!issues.length&&!runtime.length)area.diagnostics.append(make('p','Validation and preview errors appear here.','config-description'));
   }
   addEventListener('message',event=>{
@@ -621,5 +700,17 @@ export function mountApplicationEditor({storage,openProject,openSourceControl,op
       remember();toolbar();fileExplorer();render();diagnostics();
     }
   }
-  return {open,captureProfile,restoreProfile};
+  function projectTrashed(id){
+    if(project?.project.id!==id)return true;
+    if(dirty()||busy){
+      status('This project moved to Trash in another tab. Restore it before saving. Your open edits are still here.',true);
+      return false;
+    }
+    assistantHistory.length=0;
+    documents.clear();
+    openTabs=[];
+    project=null;
+    return true;
+  }
+  return {open,pausePreview,captureProfile,restoreProfile,projectTrashed};
 }

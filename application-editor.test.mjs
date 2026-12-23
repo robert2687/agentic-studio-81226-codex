@@ -91,6 +91,10 @@ test('AI proposals validate selected files and do not write until separately app
     await assert.rejects(repo.editor.propose(project.id,options),/outside the selection/);
     edits=[{path:'app.js',replacements:[{from:'score = 2',to:'score = ('}]}];
     await assert.rejects(repo.editor.propose(project.id,options),/invalid source/);
+    await repo.editor.undo(project.id);
+    assert.equal(await repo.readFile(project.id,'app.js'),'const score = 1;');
+    await repo.editor.redo(project.id);
+    assert.equal(await repo.readFile(project.id,'app.js'),'const score = 2;');
   }finally{repo.close();}
 });
 

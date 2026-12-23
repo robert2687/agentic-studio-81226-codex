@@ -1,18 +1,8 @@
+import { element as node,actionButton as button } from '/src/components/ui/elements.js';
 import {renderDiff} from './github.js';
 
 const states={QUEUED:'Queued',RUNNING:'Running',PASSED:'Passed',FAILED:'Failed',STOPPED:'Stopped',BLOCKED:'Blocked',INTERRUPTED:'Interrupted'};
 const sources={frontend:'Frontend',backend:'Backend',build:'Build',preview:'Preview',agent:'Agent',api:'API',test:'Test runner'};
-function node(tag,text,className){
-  const element=document.createElement(tag);
-  if(text!==undefined)element.textContent=text;
-  if(className)element.className=className;
-  return element;
-}
-function button(label,action,style='subtle'){
-  const item=node('button',label,style);
-  item.type='button';item.onclick=()=>action(item);
-  return item;
-}
 function link(text,href){
   const item=node('a',text,'text-link');item.href=href;return item;
 }

@@ -139,7 +139,7 @@ export function createCloneManager({root,authenticate,save,runGit=git,policy=lim
       job.finalizing=true;
       const id=job.view.id;
       const project=await installProject(temporary,join(root,id),()=>save({
-        id,name:input.name||remote.name,run:null,account:input.account,remote,branch,synchronizedAt:new Date().toISOString()
+        id,name:input.name||remote.name,run:null,origin:'cloned',account:input.account,remote,branch,synchronizedAt:new Date().toISOString()
       }));
       update(job,{status:'READY',projectId:project.id,branch});
     }catch(error){

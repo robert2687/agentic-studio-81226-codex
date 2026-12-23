@@ -137,7 +137,9 @@ try{
   await api('/api/runs/'+damaged,{},404);
   assert.equal(await api('/settings',{},302),'/#settings');
   assert.match(await api('/application-editor.js'),/mountApplicationEditor/);
-  assert.ok((await api('/api/config')).routing.local);
+  const config=await api('/api/config');
+  assert.ok(config.routing.local);
+  assert.equal(config.startLocalSession,false,'Password-protected Studio should never request automatic sign-in');
   assert.ok((await api('/api/prompts/master-system')).content.length);
   for(const endpoint of ['/api/settings','/api/github','/api/editor/projects','/api/quality','/api/notifications','/api/notifications/stream','/api/workspace/profiles','/api/workspace/onboarding','/api/studio/search?q=test']){
     assert.equal((await api(endpoint,{},401)).code,'session_required');

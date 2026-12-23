@@ -41,3 +41,12 @@ export function navRoute(name,id){
   if(name==='application')return 'history';
   return name;
 }
+
+// Deep links remain addressable even when the sidebar shows only their parent.
+export function primarySection(name,id){
+  const sections={
+    session:'studio',application:'studio',quality:'studio',technical:'studio',library:'studio',
+    command:'workflows',orchestration:'workflows'
+  };
+  return sections[name]??navRoute(name,id).split('/')[0];
+}

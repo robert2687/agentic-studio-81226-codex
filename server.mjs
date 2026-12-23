@@ -130,6 +130,11 @@ function recordQuality(event){
 }
 const completedReleases=()=>[...saved.values()].filter(run=>run.status==='completed').sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
   .slice(0,100).map(({id,title})=>({id,title}));
+function projectBusy(project){
+  return active.has(project.run)||editorApi.isBuilding(project.id)||quality.hasActiveProject(project.id)||
+    orchestration.activity(project.id,project.run).some(job=>['QUEUED','RUNNING','WAITING_APPROVAL'].includes(job.status))||
+    workflows.activity(project.id,project.run).some(job=>['running','waiting'].includes(job.status));
+}
 const qualityApi=qualityRoutes(quality,{authorized:settingsApi.authorized,releases:completedReleases,
   openRelease:id=>sourceControl.editor.openRun(id,sourceControl.openRunProject)
 });
@@ -219,6 +224,18 @@ const server=http.createServer(async(req,res)=>{
     if(/^\/api\/(?:notifications|workspace)(?:\/|$)/.test(path))return await workspaceApi(req,res,url);
     if(req.method==='GET'&&path==='/api/studio/runtime')return send(res,200,{status:'ok',builds:active.size});
     if(req.method==='GET'&&(path==='/api/studio/search'||/^\/api\/search(?:\/|$)/.test(path)))return await searchApi(req,res,url);
+    if(path==='/api/projects'||path==='/api/projects/trash'||/^\/api\/projects\/[a-f0-9-]{36}(?:\/(?:restore|permanent))?$/.test(path)){
+      requireSession(req,settingsApi.authorized,'Open Settings to unlock project management.');
+      if(req.method==='GET'&&(path==='/api/projects'||path==='/api/projects/trash')){
+        const trashed=path.endsWith('/trash');
+        const projects=sourceControl.projectCatalog().filter(project=>Boolean(project.deletedAt)===trashed);
+        return send(res,200,projects);
+      }
+      const [id,operation]=path.slice('/api/projects/'.length).split('/');
+      const action=operation==='restore'&&req.method==='POST'?'restore':
+        req.method==='DELETE'&&(operation==='permanent'||!operation)?operation??'trash':null;
+      if(action&&id)return send(res,200,await sourceControl.manageProject(id,{...await readJsonObject(req,{limit:4000}),action},{busy:projectBusy}));
+    }
     if(path.startsWith('/api/studio/')){
       requireSession(req,settingsApi.authorized,'Open Settings to unlock the Studio workspace.');
       if(req.method==='GET'&&path==='/api/studio/dashboard'){
@@ -227,7 +244,7 @@ const server=http.createServer(async(req,res)=>{
       }
       const project=/^\/api\/studio\/project\/([a-f0-9-]{36})$/.exec(path);
       if(project&&req.method==='GET')return send(res,200,await boundedDashboard(()=>dashboard.detail(project[1])));
-      if(project&&req.method==='POST')return send(res,200,await sourceControl.manageProject(project[1],await readJsonObject(req,{limit:4000})));
+      if(project&&req.method==='POST')return send(res,200,await sourceControl.manageProject(project[1],await readJsonObject(req,{limit:4000}),{busy:projectBusy}));
     }
     if(path==='/api/command'&&req.method==='POST'){
       requireSession(req,settingsApi.authorized,'Sign in through Settings to open Command Center.');
@@ -260,7 +277,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='GET' && asset) return send(res,200,await readFile(new URL('public/'+asset[0],import.meta.url)),asset[1],appPolicy);
     if(req.method==='GET' && path==='/api/health') return send(res,200,{status:'ok',runtime:'Agentic Studio',...(hostedDomain?{publicHost:hostedDomain}:{}),port:server.address()?.port??port});
-    if(req.method==='GET' && path==='/api/config') return send(res,200,{routing:routing(settings),defaultRoute:settings.profile().defaultModel,general:settings.general(),stages,prompts:promptNames});
+    if(req.method==='GET' && path==='/api/config') return send(res,200,{startLocalSession:!process.env.STUDIO_SETTINGS_PASSWORD&&!settingsApi.authorized(req),routing:routing(settings),defaultRoute:settings.profile().defaultModel,general:settings.general(),stages,prompts:promptNames});
     if(req.method==='GET' && path==='/api/runs') return send(res,200,[...saved.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(run=>publicRun(run)));
     if(req.method==='GET' && path.startsWith('/api/prompts/')) {
       const name=path.split('/').at(-1);

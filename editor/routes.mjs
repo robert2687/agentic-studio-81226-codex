@@ -16,7 +16,7 @@ const previewPolicy="sandbox allow-scripts; default-src 'none'; script-src 'unsa
 export function editorRoutes(service,{authorized,send,readBody}){
   const editor=service.editor;
   const vite=createVitePreview(service);
-  return async function handle(request,response,url){
+  async function handle(request,response,url){
     const {pathname,searchParams}=url;
     const method=request.method;
     const reply=(status,data)=>send(response,status,data);
@@ -81,5 +81,6 @@ export function editorRoutes(service,{authorized,send,readBody}){
       }
       return reply(failure.status,failure.value);
     }
-  };
+  }
+  return Object.assign(handle,{isBuilding:vite.isBuilding});
 }

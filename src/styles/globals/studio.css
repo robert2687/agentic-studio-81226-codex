@@ -42,13 +42,8 @@
 .studio-widget-heading>a{font-size:var(--studio-caption)}
 .studio-widget-body{padding:var(--studio-12) var(--studio-16);display:grid;gap:var(--studio-8);min-width:0;overflow-wrap:anywhere}
 .studio-widget-body>*{min-width:0}
-.studio-quick-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:var(--studio-8)}
-.studio-quick-action{display:flex;align-items:center;gap:var(--studio-8);min-width:0;border:1px solid var(--border);border-radius:var(--studio-radius-md);padding:var(--studio-12);background:var(--studio-raised);text-align:left}
-.studio-quick-action:hover{border-color:var(--accent)}
-.studio-quick-action div{flex:1;min-width:0}
-.studio-quick-action strong,.studio-line strong{display:block;font-size:var(--studio-card);font-weight:650}
-.studio-quick-action small,.studio-line small{display:block;font-size:var(--studio-caption);color:var(--muted)}
-.studio-quick-action>.studio-glyph:last-child svg{width:13px;height:13px}
+.studio-line strong{display:block;font-size:var(--studio-card);font-weight:650}
+.studio-line small{display:block;font-size:var(--studio-caption);color:var(--muted)}
 .studio-list{list-style:none;margin:0;padding:0}
 .studio-line{display:flex;align-items:center;justify-content:space-between;gap:var(--studio-8);min-height:49px;padding:var(--studio-8) 0;border-bottom:1px solid var(--border);min-width:0}
 .studio-line:last-child{border-bottom:0}
@@ -121,7 +116,6 @@ body{padding-bottom:calc(52px + var(--studio-status-height))}
   .studio-topbar .studio-global-search{padding-inline:8px}
   .studio-topbar-end{gap:2px}
   .studio-line{flex-wrap:wrap}
-  .studio-quick-grid{grid-template-columns:1fr}
 }
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}
@@ -166,3 +160,53 @@ body[data-studio-view=home]:not(.workspace-nav-detached){padding-bottom:var(--st
 .studio-setup-preview[data-preview-density=spacious]{padding:var(--studio-24)}
 .studio-setup-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--studio-8);margin:0}
 .studio-setup-summary dd{margin:0}
+
+/* Interface preferences never mutate the saved panel geometry. */
+#interface-mode,.studio-actions select{font:inherit;font-size:.85rem;padding:7px;border:1px solid var(--border);border-radius:8px;color:inherit;background:var(--panel)}
+.studio-tools summary,.assistant-context summary,.editor-search summary,.build-options summary{cursor:pointer;padding:9px 4px;color:var(--accent);font-weight:600}
+.studio-tools summary{display:flex;align-items:center;gap:12px;padding:12px}
+.studio-tools summary svg{width:18px}
+.settings-group{display:block;color:var(--muted);font-size:.75rem;padding:12px 8px 4px}
+#panel-toggle{position:fixed;right:10px;bottom:calc(var(--studio-status-height) + 6px);z-index:61;background:var(--panel);border:1px solid var(--border)}
+.show-panels #panel-toggle{bottom:calc(var(--studio-status-height) + 52px)}
+body:not(.show-panels)[data-interface=simple] #workspace-dock,
+body[data-interface=advanced] #panel-toggle,body[data-studio-view=home]:not(.workspace-nav-detached) #panel-toggle,
+body[data-interface=advanced] .stage-simple,
+body[data-interface=simple] :is(.stage-detail,.stage p,.studio-tools,.telemetry,#clone-dashboard,.studio-topbar-end>a,.studio-profile,.intro .eyebrow),
+body[data-interface=simple]:not(.show-panels) [data-panel-mode=docked]>.workspace-panel-heading .workspace-controls,
+body[data-interface=simple]:not(.show-panels) #workspace-terminal[data-panel-mode=docked],
+body[data-interface=simple]:not(.show-panels) .application-diagnostics[data-panel-mode=docked]:has([data-empty=true]),
+body[data-interface=simple] .delivery:has(#source:disabled){display:none}
+body[data-interface=simple] .intro{margin-bottom:16px}
+body[data-interface=simple] .intro h1{font-size:clamp(1.45rem,2.4vw,2rem);letter-spacing:-.04em}
+body[data-interface=simple] .stage{min-height:44px;padding-block:8px}
+body[data-interface=simple] .stage-simple{font-size:.89rem}
+.studio-topbar-start>.studio-top-menu{min-width:0}
+#workspace-profile-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.application-toolbar .studio-project-menu>div{max-height:48vh;overflow:auto;min-width:205px;z-index:35}
+.application-toolbar .studio-project-menu summary{font-size:.9rem}
+.assistant-context[open],.editor-search[open],.side-preview{display:grid;min-width:0;gap:10px}
+.assistant-context .application-file-list{max-height:150px;overflow:auto}
+.side-preview .application-preview:not(:fullscreen) iframe[data-viewport=desktop]{width:100%;min-width:0}
+.application-panel-body :is(input,textarea,select){max-width:100%;min-width:0}
+@media(min-width:1200px){
+  #application .application-grid{grid-template-columns:clamp(155px,var(--application-files-width,25%),33%) minmax(0,1fr) clamp(200px,var(--application-inspector-width,35%),38%)}
+}
+@media(max-width:1199px){
+  .studio-topbar{grid-template-columns:auto minmax(80px,1fr) auto}
+  .studio-topbar .breadcrumb,.studio-topbar kbd{display:none}
+}
+@media(max-width:650px){
+  .studio-topbar-end>a,.studio-topbar-end .studio-profile,.studio-global-search>span:nth-child(2){display:none}
+}
+body[data-interface=simple] .advanced-widget{display:none}
+body[data-interface=simple]:not(.show-panels) .workspace-navigation-heading{display:none}
+body[data-interface=simple] .workspace-panel-heading{padding:14px 16px}
+body[data-interface=simple] .composer-footer{flex-wrap:wrap}
+#editable-projects .row a{display:block;color:var(--text);font-weight:600;overflow-wrap:anywhere}
+#editable-projects .row a:hover{text-decoration:underline}
+#editable-projects .row small{display:block;color:var(--muted)}
+.assistant-context details button{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#application-diagnostics details{max-width:100%;min-width:0}
+#application-diagnostics summary{cursor:pointer;color:var(--accent)}
+#application-diagnostics pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}

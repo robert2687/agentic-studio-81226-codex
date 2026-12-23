@@ -1,7 +1,7 @@
 const preferenceKey='agentic-workspace-v1';
 const DEFAULTS={resizable:true,floating:true,snap:true,remember:true,scale:100,density:'comfortable',preset:'standard'};
 const PRESETS={
-  standard:{sidebar:240,assistant:32,'source-control':'minimized',editor:'minimized',preview:'minimized',terminal:220},
+  standard:{sidebar:240,assistant:45,'source-control':'minimized',editor:'minimized',preview:'minimized',terminal:220},
   developer:{sidebar:220,assistant:31,'source-control':'minimized',editor:'docked',preview:'docked',terminal:240},
   focus:{sidebar:192,assistant:37,'source-control':'minimized',editor:'minimized',preview:'minimized',terminal:190},
   preview:{sidebar:200,assistant:27,'source-control':'minimized',editor:'minimized',preview:'docked',terminal:160},
@@ -13,8 +13,8 @@ const technicalPanels=new Set(['technical-navigation','technical-editor','techni
 const definitions={
   navigation:{label:'Navigation',id:'app-sidebar',width:248,height:530,minWidth:56,minHeight:140},
   main:{label:'Execution pipeline',id:'execution-pipeline',width:750,height:445,minWidth:300,minHeight:110},
-  assistant:{label:'AI build assistant',id:'workspace-assistant',width:460,height:410,minWidth:270,minHeight:155},
-  editor:{label:'Code editor',id:'workspace-code',width:780,height:480,minWidth:300,minHeight:150},
+  assistant:{label:'AI Assistant',id:'workspace-assistant',width:460,height:410,minWidth:270,minHeight:155},
+  editor:{label:'Generated source',id:'workspace-code',width:780,height:480,minWidth:300,minHeight:150},
   preview:{label:'Application preview',id:'workspace-preview',width:820,height:550,minWidth:300,minHeight:170},
   'source-control':{label:'Source Control',id:'workspace-source-control',width:920,height:640,minWidth:310,minHeight:170},
   terminal:{label:'Terminal / activity log',id:'workspace-terminal',width:640,height:300,minWidth:260,minHeight:120},
@@ -172,7 +172,7 @@ export function mountWorkspace({storage,onOpenSettings,onOpenProjects}){
     describe(panel.max,(state.mode==='maximized'?'Restore ':'Maximize ')+panel.label);
     panel.tab.setAttribute('aria-pressed',String(state.mode!=='minimized'));
     panel.tab.dataset.mode=state.mode;
-    panel.tab.title=state.mode==='minimized'?'Restore '+panel.label:panel.label;
+    panel.tab.title=(state.mode==='minimized'?'Restore ':state.collapsed?'Expand ':'Toggle ')+panel.label;
     panel.tab.classList.toggle('workspace-pane-inactive',state.mode==='minimized');
     panel.handles.forEach(handle=>{
       const enabled=prefs.resizable && !state.collapsed && state.mode!=='maximized';
@@ -360,17 +360,20 @@ export function mountWorkspace({storage,onOpenSettings,onOpenProjects}){
     }
     const toolbar=element('div','workspace-controls');
     const collapse=control('−','Collapse '+definition.label,()=>toggleCollapse(name));
-    const min=control('⊟','Minimize '+definition.label,()=>minimize(name));
     const max=control('□','Maximize '+definition.label,()=>maximize(name));
     const float=control('↗','Float '+definition.label,()=>toggleFloat(name));
-    toolbar.append(collapse,min,max,float);
+    toolbar.append(collapse,max,float);
     heading.append(toolbar);
     const handles=['east','south','corner'].map(edge=>handleFor(name,edge));
     node.append(...handles);
-    const tab=control(definition.label,'Open '+definition.label,()=>activate(name));
+    const tab=control(definition.label,'Toggle '+definition.label,()=>{
+      const state=geometry[name];
+      if(state.mode!=='minimized'&&!state.collapsed&&node.getClientRects().length) minimize(name);
+      else activate(name);
+    });
     tab.classList.add('workspace-tab');
     dock.append(tab);
-    panels[name]={node,heading,anchor,collapse,min,max,float,handles,tab,label:definition.label};
+    panels[name]={node,heading,anchor,collapse,max,float,handles,tab,label:definition.label};
     node.addEventListener('pointerdown',()=>raise(name),true);
     node.addEventListener('focusin',()=>raise(name));
     heading.addEventListener('dblclick',event=>{if(!event.target.closest('button')) maximize(name);});

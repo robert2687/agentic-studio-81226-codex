@@ -454,7 +454,7 @@ export function renderDiff(text,mode){
   return container;
 }
 
-export function mountSourceControl(root,{storage,getRun,settings,getModel,editProject}){
+export function mountSourceControl(root,{storage,clone,getRun,settings,getModel,editProject}){
   let current=storage.read('agentic-git-project')??'',state,git,sequence=0;
   let diffLayout=storage.read('agentic-diff-layout')==='split'?'split':'inline';
   const live=el('p',undefined,'config-live');live.role='status';
@@ -708,7 +708,7 @@ export function mountSourceControl(root,{storage,getRun,settings,getModel,editPr
   function render(){
     const picker=select([['','Select a project'],...state.projects.map(item=>[item.id,item.name])],current);
     picker.onchange=()=>{current=picker.value;load();};
-    const overview=card('Project source control',row(field('Working project',picker),button('Track current build',trackBuild),...(git&&editProject?[button('Edit Application',()=>editProject(current),'primary')]:[]),button('GitHub settings',settings)));
+    const overview=card('Project source control',row(field('Working project',picker),button('Clone repository',clone),button('Track current build',trackBuild),...(git&&editProject?[button('Edit Application',()=>editProject(current),'primary')]:[]),button('GitHub settings',settings)));
     if(!git){body.replaceChildren(overview,message('Track a released build or import a GitHub repository from Settings.'));return;}
     const repo=git.project.remote;
     const repoInfo=detail([
@@ -719,7 +719,7 @@ export function mountSourceControl(root,{storage,getRun,settings,getModel,editPr
       ['Repository permissions',repoPerms(repo)],['Last remote synchronization',timestamp(git.project.synchronizedAt)]
     ]);
     const remoteActions=row(actionButton('Refresh','refresh'),button('Browse files',()=>browseFiles().catch(report)),button('Connect repository',linkRemote));
-    if(repo) remoteActions.append(button('Disconnect repository',disconnectRemote),actionButton('Fetch','fetch'),actionButton('Pull','pull'),button('Push',push));
+    if(repo) remoteActions.append(button('Pull requests',()=>{location.hash='settings/github/pulls/'+current;}),button('Disconnect repository',disconnectRemote),actionButton('Fetch','fetch'),actionButton('Pull','pull'),button('Push',push));
     remoteActions.append(button('Publish Project to GitHub',()=>publishProject().catch(report),'primary'));
     const controls=row(button('Create Branch',()=>branchDialog('create')),button('Switch Branch',()=>branchDialog('switch')),
       button('Merge',mergeDialog),button('Compare',()=>compareDialog()),button('Commit',commitDialog,'primary'));

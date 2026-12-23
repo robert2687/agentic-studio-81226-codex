@@ -19,28 +19,24 @@
     <button type="button" class="sidebar-toggle subtle" id="sidebar-toggle" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="sidebar-nav"><span id="sidebar-toggle-icon" data-icon="panel-close"></span></button>
     <nav id="sidebar-nav" aria-label="Workspace">
       <button type="button" class="nav selected" data-view="home" aria-current="page"><span data-icon="home"></span><span class="nav-label">Home</span></button>
-      <div class="workspace-heading">CREATE</div>
-      <button type="button" class="nav" data-view="studio"><span data-icon="spark"></span><span class="nav-label">Create Application</span></button>
+      <button type="button" class="nav" data-view="history"><span data-icon="projects"></span><span class="nav-label">Projects</span></button>
+      <button type="button" class="nav" data-view="studio"><span data-icon="spark"></span><span class="nav-label">Studio</span></button>
+      <button type="button" class="nav" data-view="workflows"><span data-icon="workflow"></span><span class="nav-label">Automation</span></button>
+      <button type="button" class="nav" data-view="settings"><span data-icon="settings"></span><span class="nav-label">Settings</span></button>
+      <details class="studio-tools"><summary title="Advanced tools"><span data-icon="layers"></span><span class="nav-label">Tools</span></summary>
       <button type="button" class="nav" data-view="workflows/templates"><span data-icon="templates"></span><span class="nav-label">Templates</span></button>
       <button type="button" class="nav" data-view="library"><span data-icon="prompt-library"></span><span class="nav-label">Prompt library</span></button>
-      <div class="workspace-heading">BUILD</div>
-      <button type="button" class="nav" data-view="history"><span data-icon="projects"></span><span class="nav-label">Projects</span></button>
       <button type="button" class="nav" data-view="technical"><span data-icon="technical-studio"></span><span class="nav-label">Technical Studio</span></button>
       <button type="button" class="nav" data-view="library/knowledge"><span data-icon="project-memory"></span><span class="nav-label">Project Memory</span></button>
-      <div class="workspace-heading">AGENTS</div>
       <button type="button" class="nav" data-view="orchestration"><span data-icon="cpu"></span><span class="nav-label">Orchestration</span></button>
-      <button type="button" class="nav" data-view="workflows"><span data-icon="workflow"></span><span class="nav-label">Workflows</span></button>
       <button type="button" class="nav" data-view="session"><span data-icon="active-session"></span><span class="nav-label">Active Session</span></button>
-      <div class="workspace-heading">CONNECT</div>
       <button type="button" class="nav" data-view="settings/github/repositories"><span data-icon="git"></span><span class="nav-label">Repositories</span></button>
       <button type="button" class="nav" data-view="workflows/extensions"><span data-icon="extensions"></span><span class="nav-label">Extensions</span></button>
-      <div class="workspace-heading">OPERATE</div>
       <button type="button" class="nav" data-view="command"><span data-icon="command-center"></span><span class="nav-label">Command Center</span></button>
       <button type="button" class="nav" data-view="quality"><span data-icon="testing"></span><span class="nav-label">Testing &amp; Debugging</span></button>
       <button type="button" class="nav" data-view="workflows/deployment"><span data-icon="deployment"></span><span class="nav-label">Deployment</span></button>
-      <div class="workspace-heading">CONTROL</div>
       <button type="button" class="nav" data-view="settings/runtime"><span data-icon="environments"></span><span class="nav-label">Environments</span></button>
-      <button type="button" class="nav" data-view="settings"><span data-icon="settings"></span><span class="nav-label">Settings</span></button>
+      </details>
     </nav>
     <div class="sidebar-bottom">
       <div class="workspace"><span class="workspace-icon" data-icon="code"></span><span><strong>Local workspace</strong><small>Personal environment</small></span></div>
@@ -57,6 +53,7 @@
       </div>
       <button type="button" class="studio-global-search" id="global-search" aria-label="Search Studio"><span data-icon="search"></span><span>Search Studio</span><kbd>⌘ / Ctrl K</kbd></button>
       <div class="studio-topbar-end">
+        <select id="interface-mode" aria-label="Interface mode"><option value="simple">Simple</option><option value="advanced">Advanced</option></select>
         <button class="studio-icon-link studio-bell" type="button" id="notification-bell" title="Notifications" aria-label="Notifications"><span data-icon="bell"></span><span id="notification-count" class="studio-bell-count" hidden></span></button>
         <a class="studio-icon-link" href="#library" title="Help and prompt library" aria-label="Help and prompt library"><span data-icon="help"></span></a>
         <a class="studio-icon-link" href="#settings" title="Settings" aria-label="Settings"><span data-icon="settings"></span></a>
@@ -67,7 +64,7 @@
     <main id="studio-main" tabindex="-1">
       <section id="home" class="view"><div id="dashboard-root"><p class="studio-muted" role="status">Connecting to the local runtime…</p></div></section>
       <section id="studio" class="view" hidden>
-        <div class="intro"><div class="eyebrow"><span data-icon="spark"></span> BUILD WORKSPACE</div><h1>Engineering studio</h1><p>Generate a runnable web app from a product brief.</p><div class="settings-actions"><button type="button" class="primary" id="clone-dashboard">Clone GitHub Repository</button></div></div>
+        <div class="intro"><div class="eyebrow"><span data-icon="spark"></span> BUILD WORKSPACE</div><h1>Create application</h1><p>Generate a runnable web app from a product brief.</p><div class="settings-actions"><button type="button" class="primary" id="clone-dashboard">Clone GitHub Repository</button></div></div>
         <div class="studio-grid ide-grid" id="ide-grid">
           <div class="left-column ide-main">
             <section class="panel pipeline" id="execution-pipeline" aria-labelledby="pipeline-title" tabindex="-1">
@@ -76,7 +73,7 @@
               <ol id="stages" class="stages"></ol>
             </section>
             <section class="panel workspace-document" id="workspace-code">
-              <div class="panel-heading"><span class="square blue" data-icon="code"></span><div><h2>Code editor</h2><p id="editor-caption">Open a run to inspect its source.</p></div></div>
+              <div class="panel-heading"><span class="square blue" data-icon="code"></span><div><h2>Generated source</h2><p id="editor-caption">Open a run to inspect its source.</p></div></div>
               <div class="workspace-document-body" id="editor-body"></div>
             </section>
             <section class="panel workspace-document" id="workspace-source-control">
@@ -91,14 +88,14 @@
           <div id="workspace-divider"></div>
           <div class="right-column ide-side">
             <section class="panel composer" id="workspace-assistant" aria-labelledby="request-title">
-              <div class="panel-heading"><span class="square blue" data-icon="terminal"></span><div><h2 id="request-title">AI build assistant</h2><p>Describe what you want to ship.</p></div><button type="button" class="subtle example" id="example"><span data-icon="spark"></span> Use example</button></div>
+              <div class="panel-heading"><span class="square blue" data-icon="terminal"></span><div><h2 id="request-title">AI Assistant</h2><p>Describe what you want to ship.</p></div><button type="button" class="subtle example" id="example"><span data-icon="spark"></span> Use example</button></div>
               <form id="request">
                 <div class="build-type"><label for="build-type">Build type</label><select id="build-type"><option value="full-stack">Full-stack app</option><option value="prototype">Static prototype</option></select></div>
                 <label class="sr-only" for="brief">Product brief</label><textarea id="brief" required maxlength="12000" placeholder="Build a project tracker for a small design team…"></textarea>
                 <div id="repository-field" hidden><label for="repository">Public GitHub repository</label><input id="repository" type="url" placeholder="https://github.com/owner/repository"></div>
                 <div id="attachments"></div>
                 <p id="draft-status" class="draft-status" aria-live="polite"></p>
-                <div class="input-bar"><div class="sources"><button type="button" class="subtle" id="upload"><span data-icon="clip"></span> Files</button><button type="button" class="subtle" id="image"><span data-icon="image"></span> Screenshot</button><button type="button" class="subtle" id="repo" aria-expanded="false"><span data-icon="git"></span> Repository</button></div><label class="sr-only" for="mode">Quality mode</label><select id="mode"><option value="professional">Professional</option><option value="fast">Fast</option><option value="premium">Premium</option><option value="plan">Planning only</option></select></div>
+                <details class="build-options"><summary>Attachments &amp; quality</summary><div class="input-bar"><div class="sources"><button type="button" class="subtle" id="upload"><span data-icon="clip"></span> Files</button><button type="button" class="subtle" id="image"><span data-icon="image"></span> Screenshot</button><button type="button" class="subtle" id="repo" aria-expanded="false"><span data-icon="git"></span> Repository</button></div><label class="sr-only" for="mode">Quality mode</label><select id="mode"><option value="professional">Professional</option><option value="fast">Fast</option><option value="premium">Premium</option><option value="plan">Planning only</option></select></div></details>
                 <input type="file" id="files" multiple hidden accept=".txt,.md,.json,.csv,.tsv,.html,.css,.js,.ts,.jsx,.tsx,.py,.sql,.yaml,.yml,.png,.jpeg,.jpg,.webp">
                 <input type="file" id="screenshots" multiple hidden accept="image/png,image/jpeg,image/webp">
                 <div class="composer-footer"><label class="run-model" for="model-route"><span data-icon="cpu"></span><span class="sr-only">Generation model</span><select id="model-route"><option value="local">Built-in generator</option></select></label><button class="primary" type="submit" id="start"><span data-icon="play"></span> Start run</button><button class="subtle" type="button" id="cancel" hidden>Cancel run</button></div>
@@ -112,7 +109,7 @@
         </div>
       </section>
       <section id="history" class="view" hidden>
-        <div class="intro"><h1>Projects</h1><p>Find a build and reopen its results.</p></div>
+        <div class="intro"><h1>Projects</h1></div>
         <section class="panel" id="workspace-explorer">
           <div class="panel-heading"><span class="square blue" data-icon="folder"></span><h2>Project Explorer</h2></div>
           <div class="collection" id="workspace-explorer-body">
@@ -183,14 +180,14 @@
         <div id="command-body"></div>
       </section>
       <section id="workflows" class="view" hidden>
-        <div class="intro"><h1>Workflows</h1><p>Connect tasks, review executions and publish approved releases.</p></div>
+        <div class="intro"><h1>Automation</h1><div class="studio-actions"><a class="studio-control" href="#orchestration">AI agents</a><a class="studio-control" href="#settings/github">Integrations</a></div></div>
         <div id="flow-body"></div>
       </section>
       <section id="library" class="view" hidden><div class="intro"><h1>Prompt library</h1><p>Manage instructions, project knowledge and model comparisons.</p></div><div id="library-body"></div><details><summary>Built-in prompt files</summary><div class="panel collection" id="prompt-list"></div></details></section>
       <section id="settings" class="view" hidden><div class="intro"><h1>Settings</h1><p>Manage Studio configuration, integrations, and workspace preferences.</p></div><section class="panel" id="workspace-settings"><div class="panel-heading"><span class="square violet" data-icon="settings"></span><div><h2>Configuration center</h2></div></div><div id="settings-body"></div></section></section>
     </main>
     <footer class="studio-status" aria-label="Workspace status"><div><a href="#history" id="status-project">Local workspace</a><button type="button" id="status-git">Source Control</button><a href="#settings/github" id="status-sync">GitHub</a></div><div><a href="#settings/runtime" id="status-runtime">Connecting</a><a href="#settings/models" id="status-model">Model settings</a><a href="#session" id="status-jobs">Build activity</a></div><span class="sr-only" id="connection" role="status"></span></footer>
-    <div id="workspace-dock" class="workspace-dock" role="region" aria-label="Workspace panel dock"></div>
+    <button id="panel-toggle" type="button" class="subtle" aria-controls="workspace-dock" aria-expanded="false">Panels</button><div id="workspace-dock" class="workspace-dock" role="region" aria-label="Workspace panel dock"></div>
   </div>
   <div id="workspace-windows" class="workspace-windows"></div>
   <dialog id="dialog"><div class="dialog-heading"><h2 id="dialog-title"></h2><button class="subtle" id="close" aria-label="Close dialog"><span data-icon="close"></span></button></div><div id="dialog-body"></div></dialog>
