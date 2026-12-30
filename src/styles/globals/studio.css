@@ -254,3 +254,7 @@ body[data-interface=simple] .composer-footer{flex-wrap:wrap}
   #application .application-toolbar{gap:8px}
   .studio-status{overflow-x:auto}
 }
+.assistant-context .assistant-consent{display:flex;align-items:flex-start;gap:9px;cursor:pointer;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px;line-height:1.45}
+.assistant-consent input[type=checkbox]{order:-1;flex:none;width:17px;height:17px;margin:2px 0;accent-color:var(--accent)}
+.assistant-context summary,.assistant-guidance{overflow-wrap:anywhere;white-space:normal}
+.assistant-guidance{color:var(--muted);line-height:1.5}

@@ -151,6 +151,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
     const updated=await request(path());
     if(project?.project.id!==original)return;
     project=updated;
+    aiPaths=new Set([...aiPaths].filter(name=>project.files.includes(name)));
     builtPreviews.delete(project.project.id);
     for(const name of changed)documents.delete(name);
     openTabs=openTabs.filter(name=>project.files.includes(name));
@@ -216,7 +217,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
         if(name===active)item.setAttribute('aria-current','true');
         return item;
       }));
-      if(!files.length)list.append(make('p','No editable files match.','config-description'));
+      if(!files.length)list.append(make('p',project.files.length?'No files match this search.':'This project has no saved source files. Create a file or propose one with AI.','config-description'));
     };
     search.oninput=()=>{filter=search.value;draw();};
     draw();
@@ -311,7 +312,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
   function renderCode(){
     area.surface.replaceChildren(tabs());
     const doc=current();
-    if(!doc){area.surface.append(make('p','Select a file from the explorer.','config-description'));return;}
+    if(!doc){area.surface.append(make('p',project.files.length?'Select a file from the explorer.':'Start with a new file. Describe the page in Edit with AI and review the proposed index.html before applying it.','config-description'));return;}
     const source=make('textarea',undefined,'workspace-editor-text application-source');
     source.value=doc.draft;
     source.spellcheck=false;
@@ -507,12 +508,14 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
     const modePicker=options([['ask','Ask · read only'],['edit','Edit · propose diff'],['agent','Agent · plan and edit']],intent);
 
     const configured=modelChoices();
-    const model=options([['agent','Agent routing'],...configured],aiModel||configured[0]?.[0]||'agent');
-    if(!configured.length)host.append(make('p','No generation model is enabled. Project tools remain available.'),button('Configure AI model',openSettings));
+    const selected=configured.some(([key])=>key===aiModel)||aiModel==='agent'?aiModel:configured[0]?.[0];
+    const model=options(configured.length?[...configured,['agent','Agent routing']]:[['','No model configured']],selected);
+    model.disabled=!configured.length;
+    if(!configured.length)host.append(make('p','Add a generation model in Settings, then return to this project. Project tools remain available.'),button('Configure AI model',openSettings));
     model.onchange=()=>{aiModel=model.value;approved.checked=false;};
     const instruction=make('textarea');instruction.value=aiInstruction;instruction.rows=4;
     instruction.placeholder='Ask about this project or describe a change';
-    instruction.oninput=()=>{aiInstruction=instruction.value;};
+
     const thread=make('div',undefined,'assistant-thread');
     const expand=button('Expand chat',()=>{
       const expanded=host.classList.toggle('assistant-expanded');
@@ -578,7 +581,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
         request(base+'/threads'+params+'&query='+encodeURIComponent(filterHistory.value)),request(base+'/executions'+params)]);
       if(!here()||!host.isConnected||key!==conversation)return;
       if(!runId.value)runId.value=jobs.find(job=>job.tool==='agents.start_task'&&job.status==='COMPLETED')?.summary??'';
-      connection.textContent='Studio connected';
+      connection.textContent='Project connected';
       show(messages);
       lastBuildFailed=messages.findLast(item=>item.role==='build')?.content.startsWith('Build failed:')??false;
       conversationList.replaceChildren();
@@ -731,7 +734,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
       field('Share unstaged diff with next message',shareDiff),gitActions,output);
     const approved=input('','checkbox');
     const files=make('div',undefined,'application-file-list');
-    if(!aiPaths.size&&active)aiPaths.add(active);
+    if(!aiPaths.size&&project.files.includes(active))aiPaths.add(active);
     for(const name of project.files){
       const check=input('','checkbox');check.checked=aiPaths.has(name);
       check.onchange=()=>{if(check.checked)aiPaths.add(name);else aiPaths.delete(name);approved.checked=false;};
@@ -740,13 +743,17 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
     const picker=make('details');
     const create=input('');
     const memories=make('div');
-    picker.append(make('summary','Share files · up to 8'),files,field('Optional new path for Edit or Agent',create),memories);
+    const selectionLabel=make('summary');
+    const newPath=field(project.files.length?'New file path (optional)':'First file path',create);
+    create.placeholder='index.html';
+    if(!project.files.length){picker.open=true;create.value='index.html';instruction.placeholder='Describe the first page to create in index.html';}
+    picker.append(selectionLabel,files,newPath,memories);
     const documentsToSend=new Map();
     picker.append(button('Choose project memory',c=>handle(c,async()=>{
       const response=await fetch('/api/library',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scope:id,action:'overview'})});
       const data=await response.json();
       if(!response.ok)throw Error(data.error);
-      documentsToSend.clear();memories.replaceChildren();approved.checked=false;
+      documentsToSend.clear();memories.replaceChildren();approved.checked=false;ready();
       for(const item of data.documents.filter(d=>d.review!=='unverified')){
         const check=input('','checkbox');
         check.onchange=()=>{
@@ -785,19 +792,19 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
       }
     });
     const submit=control=>run(control,'Waiting for '+modePicker.selectedOptions[0].textContent,async work=>{
-      if(!approved.checked)throw Error('Confirm sharing the selected context first.');
+      if(!ready())throw Error(hint.textContent);
       if(proposal?.proposal&&intent!=='ask')throw Error('Apply or reject the pending proposal first.');
       const body={includeDiff:shareDiff.checked,create:intent==='ask'?'':create.value.trim(),documents:[...documentsToSend.values()],model:model.value,instruction:instruction.value,paths:[...aiPaths],active,
         component:mode==='visual'?selection:undefined,start:editorText?.selectionStart,end:editorText?.selectionEnd,
         diagnostics:[testEvidence,...runtime,...issues.map(i=>i.path+': '+i.message)].join('\n').slice(0,3500)};
       approved.checked=false;
-      shareDiff.checked=false;
+      shareDiff.checked=false;ready();
       const result=await tool(intent==='ask'?'assistant.ask':'editor.propose_patch',body,work);
       if(!here())return;
       lastResult=result.model+' · '+(result.proposal?'Waiting for approval':'No files changed');
       show(result.messages);
       if(result.proposal){proposal=result;switchMode('ai');}
-    });
+    }).finally(ready);
     async function quality(route,body){
       const response=await fetch('/api/quality/'+route,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
       const data=await response.json();
@@ -848,17 +855,42 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
     instruction.onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();submit(null);}};
     const docs=button('Project guide',()=>{
       instruction.value=aiInstruction='Use the selected documentation and manifests to explain setup, environment variables, build and test commands with citations. Mark unverified steps.';
-      picker.open=true;approved.checked=false;instruction.focus();
+      picker.open=true;approved.checked=false;ready();instruction.focus();
     });
     const diagnose=button('Diagnose',()=>{
       instruction.value=aiInstruction='Analyze the latest build, test and runtime errors. Cite evidence and affected files. Propose a minimal fix and explain how to verify it.';
-      instruction.focus();
+      approved.checked=false;ready();instruction.focus();
     });
     const submitMessage=button('Edit with AI',submit,'primary');
+    const hint=make('small',undefined,'assistant-guidance');
+    hint.role='status';
+    const consent=field('Share the selected saved files, project paths, Git status, recent chat and diagnostics with this model for one request',approved);
+    consent.classList.add('assistant-consent');
+    function ready(){
+      const adding=intent!=='ask'&&create.value.trim();
+      newPath.hidden=intent==='ask';
+      picker.querySelector('summary').title='Choose saved files to share';
+      const max=adding?7:8;
+      selectionLabel.textContent=!project.files.length?'No saved files yet':aiPaths.size?'Files · '+[...aiPaths].join(', '):'Choose files · up to '+max;
+      const reason=!model.value?'Configure a model before sending a message.':
+        !instruction.value.trim()?'Describe what you want the model to do.':
+        aiPaths.size>max?'Select at most '+max+' saved files.':
+        adding&&project.files.includes(adding)?'Select the existing file instead of creating it.':
+        intent!=='ask'&&!aiPaths.size&&!adding?'Select a saved file or enter a new file path.':
+        !approved.checked?'Check the sharing box above to send this request.':'';
+      hint.textContent=reason;
+      hint.hidden=!reason;
+      submitMessage.disabled=!!reason||!!task;
+      return !reason;
+    }
+    host.addEventListener('change',ready);
+    create.oninput=()=>{approved.checked=false;ready();};
+    instruction.oninput=()=>{aiInstruction=instruction.value;ready();};
+    approved.disabled=!configured.length;
     const tools=make('details');
     tools.append(make('summary','Build, test and project tools'),contextTools,delegates,backups);
     host.append(connection,expand,history,thread,live,activity,stop,field('Mode',modePicker),field('Model',model),
-      field('Message',instruction),picker,field('Share saved selections, project paths, Git status, recent chat and diagnostics with the model',approved),
+      field('Message',instruction),picker,consent,hint,
       row(submitMessage,diagnose,docs,button('Clear chat',c=>handle(c,async()=>{
         if(window.confirm('Clear saved conversation and assistant build messages for this project?')){
           await request(base+'/clear-chat','POST',{conversation});await reload();
@@ -878,7 +910,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
       for(const control of processControls){control.disabled=intent!=='agent';control.title=intent!=='agent'?'Choose Agent mode to run processes':'';}
     };
     modePicker.onchange=()=>{intent=modePicker.value;approved.checked=false;permissions();};
-    permissions();monitor();
+    permissions();monitor();ready();
     reload().catch(error=>{connection.textContent='Unavailable';activity.textContent=error.message;});
     if(mode!=='ai'){
       if(proposal?.changes.length)host.append(button('Review proposal',()=>switchMode('ai')));

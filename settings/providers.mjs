@@ -8,6 +8,7 @@ export const providerTypes = {
   gemini:{label:'Google Gemini',base:'https://generativelanguage.googleapis.com/v1beta',host:'generativelanguage.googleapis.com'},
   azure:{label:'Azure OpenAI',base:'',azure:true},
   openrouter:{label:'OpenRouter',base:'https://openrouter.ai/api/v1',host:'openrouter.ai'},
+  nvidia:{label:'NVIDIA API Catalog',base:'https://integrate.api.nvidia.com/v1',host:'integrate.api.nvidia.com'},
   ollama:{label:'Ollama',base:'http://127.0.0.1:11434',local:true},
   'local-compatible':{label:'Local OpenAI-compatible',base:'http://127.0.0.1:1234/v1',local:true},
   custom:{label:'Custom OpenAI-compatible',base:''}
@@ -187,7 +188,7 @@ function decoded(response,type,streaming) {
   return {text,input,output};
 }
 
-export async function generate(provider,model,secret,config,{system,prompt,images=[],signal,onDelta,plainText=false}) {
+export async function generate(provider,model,secret,config,{system,prompt,images=[],signal,onDelta,plainText=false,responseSchema}) {
   const base=model.endpoint||provider.base;
   const flags=model.capabilities;
   const stream=flags.includes('streaming') && config.streaming===true;
@@ -213,12 +214,14 @@ export async function generate(provider,model,secret,config,{system,prompt,image
     case 'ollama':
       url=path(base,'/api/chat');
       body={model:model.identifier,stream,messages:[messages[0],{role:'user',content:prompt,...(images.length?{images:images.map(a=>a.data)}:{})}],
-        ...(json?{format:'json'}:{}),options:{num_predict:config.max_tokens,...sampling,...(flags.includes('seed')&&config.seed!==undefined?{seed:config.seed}:{})}};
+        ...(json?{format:responseSchema??'json'}:{}),options:{num_predict:config.max_tokens,...sampling,...(flags.includes('seed')&&config.seed!==undefined?{seed:config.seed}:{})}};
       break;
     default:
       url=path(base,'/chat/completions');
       body={model:model.identifier,messages,stream,...(stream&&provider.type==='openai'?{stream_options:{include_usage:true}}:{}),
-        [flags.includes('legacyTokens')||['openrouter','custom','local-compatible'].includes(provider.type)?'max_tokens':'max_completion_tokens']:config.max_tokens,
+        [flags.includes('legacyTokens')||['openrouter','nvidia','custom','local-compatible'].includes(provider.type)?'max_tokens':'max_completion_tokens']:config.max_tokens,
+        ...(provider.type==='nvidia'&&model.identifier==='nvidia/nemotron-3.5-lightning-30b-a3b'
+          ?{chat_template_kwargs:{enable_thinking:false}}:{}),
         ...sampling,...(json?{response_format:{type:'json_object'}}:{}),
         ...Object.fromEntries(['frequency_penalty','presence_penalty','seed'].filter(key=>config[key]!==undefined && flags.includes(key==='seed'?'seed':'penalties')).map(key=>[key,config[key]]))};
   }

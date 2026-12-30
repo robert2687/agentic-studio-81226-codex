@@ -12,7 +12,7 @@ test('project assistant scopes context, persists history and binds approval to r
   const settings = {
     choices: () => ({ 'model:fixture': {} }),
     invoke: async (model, role, payload, parse) => {
-      calls.push({ role, ...JSON.parse(payload.prompt) });
+      calls.push({ role, schema:payload.responseSchema, ...JSON.parse(payload.prompt) });
       if (parse && calls.at(-1).context.create)
         return {
           model,
@@ -84,6 +84,7 @@ test('project assistant scopes context, persists history and binds approval to r
     ['planning', 'coding'],
   );
   assert.match(withDiff(pending.changes)[0].patch, /\+const score=2/);
+  assert.deepEqual(calls.at(-1).schema.properties.edits.items.properties.path.enum,['score.js']);
   const apply = (proposal) => editor.applyProposal(id, { proposal, confirm: true });
   editor.rejectProposal(id, pending.proposal);
   await assert.rejects(apply(pending.proposal), /expired/);
@@ -96,7 +97,9 @@ test('project assistant scopes context, persists history and binds approval to r
   assert.ok(result.snapshot);
   assert.deepEqual(result.checks, [{ path: 'score.js', matched: true, supported: true, issues: [] }]);
   await assert.rejects(chat({ mode: 'edit', create: '../escape.js' }), /inside/);
-  const added = await chat({ mode: 'edit', create: 'extra.js' });
+  const added = await chat({ mode: 'edit', paths:[], create: 'extra.js' });
+  assert.deepEqual(calls.at(-1).schema.properties.edits.items.properties.path.enum,['extra.js']);
+  assert.deepEqual(calls.at(-1).schema.properties.edits.items.required,['path','contents']);
   assert.equal(await editor.readOptional(id, 'extra.js'), null);
   await apply(added.proposal);
   assert.equal(await repo.readFile(id, 'extra.js'), 'export const answer=42;');

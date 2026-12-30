@@ -852,9 +852,15 @@ async function loadEditor(){
   const {mountApplicationEditor}=await import('./application-editor.js');
   return applicationEditor??=mountApplicationEditor({storage,activatePanel:name=>workspace.activate(name,{focus:false}),
   openProject:(type,id)=>navigate('edit/'+type+'/'+id),
-  openSourceControl:id=>openSourceControl(id),openSettings:()=>navigate('settings'),
+  openSourceControl:id=>openSourceControl(id),openSettings:()=>navigate('settings/models'),
   openPullRequests:id=>navigate('settings/github/pulls/'+id),openImport:()=>navigate('settings/github/import'),
-  modelChoices:()=>Object.entries(config?.routing??{}).filter(([id])=>id.startsWith('model:')).map(([id,item])=>[id,item.name])
+  modelChoices:()=>{
+    const preferred='model:'+config?.defaultRoute;
+    return Object.entries(config?.routing??{})
+      .filter(([id])=>id.startsWith('model:'))
+      .sort(([a],[b])=>Number(b===preferred)-Number(a===preferred))
+      .map(([id,item])=>[id,item.name]);
+  }
 });
 }
 $('edit-application').onclick=()=>{if(run?.hasFiles)navigate('edit/run/'+run.id);};
