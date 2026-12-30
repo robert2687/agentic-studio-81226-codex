@@ -86,3 +86,42 @@ test('configuration backup restores routes and policies atomically without crede
     assert.throws(()=>restored.enforceApproval('publish',false),/approve/);
   } finally {original.close();restored.close();}
 });
+
+test('Auto pins one compatible model and handles images, overrides and disabled providers',async()=>{
+  const {normalize}=await import('./engine.mjs');
+  const previous=process.env.STUDIO_CREDENTIAL_KEY;
+  process.env.STUDIO_CREDENTIAL_KEY=Buffer.alloc(32,12).toString('base64');
+  const store=createSettings(':memory:');
+  try{
+    const local=store.providerSave(null,{type:'ollama',name:'Local'});
+    const google=store.providerSave(null,{type:'gemini',name:'Google',apiKey:'dummy-provider-credential'});
+    const code=store.modelSave(null,{provider:local,name:'Code',identifier:'coder',type:'code'});
+    const flash=store.modelSave(null,{provider:google,name:'Flash',identifier:'gemini-flash-latest',type:'multimodal',capabilities:['images']});
+    store.profileSave({defaultModel:code});
+    const build=options=>normalize({brief:'Build a portfolio',route:'auto',...options},store);
+    const images=[{type:'image/png',name:'page.png',data:'YWJj'}];
+    assert.equal(build().route,'model:'+code);
+    assert.equal(build({attachments:images}).route,'model:'+flash);
+    assert.equal(build({route:'model:'+flash}).route,'model:'+flash);
+    assert.equal(store.choices()['model:'+flash].customSource,true);
+    assert.throws(()=>build({expectedModel:'model:'+flash}),/changed/);
+    store.providerSave(google,{enabled:false});
+    assert.throws(()=>build({attachments:images}),/image-capable/);
+    store.providerSave(local,{enabled:false});
+    assert.throws(()=>build(),/unavailable/);
+  }finally{
+    store.close();
+    if(previous===undefined)delete process.env.STUDIO_CREDENTIAL_KEY;
+    else process.env.STUDIO_CREDENTIAL_KEY=previous;
+  }
+});
+
+test('Gemini detects output limits before partial code reaches validation',async()=>{
+  const {decoded}=await import('./settings/providers.mjs');
+  const response=finishReason=>JSON.stringify({candidates:[{finishReason,content:{parts:[{text:'partial'}]}}],usageMetadata:{candidatesTokenCount:11,thoughtsTokenCount:3}});
+  const limited=decoded({text:response('MAX_TOKENS')},'gemini',false);
+  assert.equal(limited.truncated,true);
+  assert.equal(limited.output,14);
+  assert.equal(decoded({text:response('STOP')},'gemini',false).truncated,false);
+  assert.equal(decoded({text:'data: '+response('MAX_TOKENS'),type:'text/event-stream'},'gemini',true).truncated,true);
+});

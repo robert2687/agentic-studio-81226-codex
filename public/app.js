@@ -129,12 +129,19 @@ document.addEventListener('studio:session',()=>profiles.initialize().catch(()=>{
 let config,run,poll,attachments=[];
 let route=storage.read('agentic-route')||null;
 let settingsPanel,sourceControlPanel;
+function automaticTarget(){
+  const auto=config?.routing.auto;
+  return attachments.some(file=>file.type.startsWith('image/'))?auto?.imageTarget:auto?.target;
+}
+function modelLabel(model){
+  return model.provider&&!model.name.toLowerCase().includes(model.provider.split(' ')[0].toLowerCase())?model.name+' · '+model.provider:model.name;
+}
 function syncModelChoices(){
   const requestedDefault=config.defaultRoute&&!['local','agent'].includes(config.defaultRoute)?'model:'+config.defaultRoute:config.defaultRoute;
-  const selected=route??requestedDefault;
+  const selected=route??(config.routing.auto&&requestedDefault?.startsWith('model:')?'auto':requestedDefault);
   const field=$('model-route');
   field.replaceChildren(...Object.entries(config.routing).map(([id,model])=>{
-    const option=node('option',model.name+(model.customSource?' · Custom code':''));option.value=id;return option;
+    const option=node('option',id==='auto'?'Auto · '+(automaticTarget()?modelLabel(config.routing[automaticTarget()]):'Image model required'):modelLabel(model));option.value=id;return option;
   }));
   field.value=Object.hasOwn(config.routing,selected)?selected:'local';
   shell.status.model(field.selectedOptions[0]?.textContent);
@@ -586,6 +593,7 @@ $('upload').onclick=()=>$('files').click();
 $('image').onclick=()=>$('screenshots').click();
 
 function listAttachments(){
+  if(config)syncModelChoices();
   $('attachments').replaceChildren(...attachments.map((file,index)=>{
     const chip=node('button',file.name+' ×','chip');
     chip.type='button';
@@ -629,7 +637,8 @@ async function buildApp(input){
   const fragment=location.hash;
   $('start').disabled=true;
   try{
-    const initial=await api('runs',{...input,route:$('model-route').value});
+    const selection=$('model-route').value;
+    const initial=await api('runs',{...input,route:selection,...(selection==='auto'?{expectedModel:automaticTarget()}: {})});
     if(currentView!==origin||location.hash!==fragment)return;
     foregroundBuild=initial.id;
     history.pushState(null,'','#run/'+initial.id);
@@ -754,7 +763,7 @@ function openSourceControl(id,activate=true){
     finally{activatingSourceControl=false;}
   }
   if(!sourceControlPanel) sourceControlPanel=mountSourceControl($('source-control-body'),{
-    storage,clone:openRepositoryClone,getRun:()=>run,getModel:()=>$('model-route').value,settings:()=>navigate('settings/github'),editProject:id=>navigate('edit/project/'+id)
+    storage,clone:openRepositoryClone,getRun:()=>run,getModel:()=>$('model-route').value==='auto'?automaticTarget():$('model-route').value,settings:()=>navigate('settings/github'),editProject:id=>navigate('edit/project/'+id)
   });
   sourceControlPanel.open(id);
 }

@@ -23,12 +23,17 @@ const colors = { violet:'#6244dd', teal:'#087a69', blue:'#245cc4', rust:'#a34b29
 const acceptImage = /^(image\/png|image\/jpeg|image\/webp)$/;
 const clean = (value, limit) => String(value ?? '').replace(/\s+/g,' ').trim().slice(0,limit);
 const textFile = /\.(txt|md|json|csv|tsv|html|css|js|ts|jsx|tsx|py|sql|ya?ml)$/i;
-export const routing = settings => ({
+export const routing = settings => {
+  const target=settings?.automaticModel?.();
+  const imageTarget=settings?.automaticModel?.(true);
+  return {
+  ...(target?{auto:{name:'Auto',target,imageTarget,vision:Boolean(imageTarget)}}:{}),
   local:{name:'Built-in generator',vision:false},
   ...settings?.choices(),
   ...(process.env.OLLAMA_MODEL ? {ollama:{name:process.env.OLLAMA_MODEL,vision:process.env.OLLAMA_VISION==='1'}} : {}),
   ...(process.env.OPENAI_MODEL && process.env.OPENAI_API_KEY ? {openai:{name:process.env.OPENAI_MODEL,vision:process.env.OPENAI_VISION==='1'}} : {})
-});
+};
+};
 
 const websiteRequest=text=>/\b(?:web\s*page|web\s*site|portfolio|landing page)\b/i.test(text) &&
   !/\b(?:dashboard|tracker|management|ecommerce|store|booking|login|inventory|crm|investment|stock|records)\b/i.test(text);
@@ -37,7 +42,8 @@ export function normalize(input,settings) {
   const request = typeof input.brief==='string'?input.brief.trim():'';
   if (typeof request !== 'string' || request.length < 8 || request.length > 12000) throw Error('Enter a brief of 8 to 12,000 characters.');
   if (!Object.hasOwn(modes,input.mode ?? 'professional')) throw Error('Choose a supported quality mode.');
-  if (!Object.hasOwn(routing(settings),input.route ?? 'local')) throw Error('The selected model route is unavailable.');
+  const choices=routing(settings);
+  if (!Object.hasOwn(choices,input.route ?? 'local')) throw Error('The selected model route is unavailable.');
   const interactive=/\b(?:calculator|forecast|weather|converter|landing page|portfolio|prototype|static site)\b/i.test(request);
   const persistent=/\b(?:full[- ]stack|database|sqlite|backend|api|persistent|leaderboard)\b/i.test(request);
   const buildType=input.buildType==='auto'?((interactive||websiteRequest(request))&&!persistent?'prototype':'full-stack'):input.buildType??'prototype';
@@ -51,7 +57,11 @@ export function normalize(input,settings) {
   }
   const attachments = input.attachments ?? [];
   if (!Array.isArray(attachments) || attachments.length > 6) throw Error('Attach up to six files.');
-  return {request,repository,buildType,mode:input.mode ?? 'professional',route:input.route ?? 'local',attachments:attachments.map(file=>{
+  const automatic=input.route==='auto';
+  const route=automatic?(attachments.some(item=>acceptImage.test(item?.type))?choices.auto.imageTarget:choices.auto.target):input.route??'local';
+  if(!route)throw Error('Auto needs an enabled image-capable model for screenshots. Add one in Settings → Model Registry.');
+  if(automatic&&input.expectedModel&&route!==input.expectedModel)throw Error('The automatic model changed. Refresh Studio to review the new selection.');
+  return {request,repository,buildType,mode:input.mode ?? 'professional',route,...(automatic?{automatic:true}:{}),attachments:attachments.map(file=>{
     if (typeof file.name!=='string' || typeof file.data!=='string') throw Error('Invalid attachment.');
     if (acceptImage.test(file.type) && /^[a-z\d+/]+={0,2}$/i.test(file.data) && file.data.length<=2_800_000) return {name:clean(file.name,120),type:file.type,data:file.data};
     if (textFile.test(file.name) && file.data.length<=50000) return {name:clean(file.name,120),type:'text/plain',data:file.data};
@@ -234,7 +244,8 @@ function checkPrototype(files,spec) {
 }
 
 export async function execute(run,signal,settings,{lowResource=false}={}) {
-  const custom=run.route.startsWith('model:')&&routing(settings)[run.route]?.customSource;
+  const selected=routing(settings)[run.route];
+  const custom=run.route.startsWith('model:')&&selected?.customSource;
   let sourceContext='';
   const repairLimit=custom?0:Math.min(modes[run.mode].retries,lowResource?2:Infinity);
   const fullStack=run.buildType==='full-stack';
@@ -262,7 +273,7 @@ export async function execute(run,signal,settings,{lowResource=false}={}) {
   const handlers={
     async orchestrate() {
       if(run.attachments.some(file=>acceptImage.test(file.type)) && !(run.route==='agent'||run.route.startsWith('model:')?settings?.vision(run.route):routing(settings)[run.route].vision)) throw Error('Screenshots require a configured vision-capable model route. Choose one in Settings or remove the screenshot.');
-      if(custom){event(run,'NVIDIA custom source generation selected. No template fallback.');return;}
+      if(custom){event(run,(run.automatic?'Auto selected ':'Selected ')+selected.name+' for custom code generation.');return;}
       const budget=modes[run.mode];
       event(run,run.route==='local'?'Built-in generator selected. No model calls required.':'Model routing selected with a generation budget of up to '+budget.output*budget.retries+' tokens.');
     },
@@ -278,7 +289,7 @@ export async function execute(run,signal,settings,{lowResource=false}={}) {
             system:planningInstructions(fullStack),prompt:JSON.stringify({brief:run.request,context,correction}),
             images:run.attachments.filter(f=>acceptImage.test(f.type)),signal,releaseId:run.id
           },text=>text,{maxRequests:1});
-          if(!result)throw Error('Selected NVIDIA model is unavailable for planning.');
+          if(!result)throw Error('Selected model is unavailable for planning.');
           run.tokens+=result.tokens;
           try{
             run.spec=customPlan(JSON.parse(result.value.trim().replace(/^```(?:json)?\s*|\s*```$/gi,'')),fullStack,schema);
@@ -286,11 +297,11 @@ export async function execute(run,signal,settings,{lowResource=false}={}) {
           }catch(error){
             correction=error instanceof SyntaxError?'Output only valid JSON.':error.message;
             if(attempt)throw Error('Custom plan failed validation: '+correction);
-            event(run,'Requesting a corrected NVIDIA plan. '+correction);
+            event(run,'Requesting a corrected model plan. '+correction);
           }
         }
         run.title=run.spec.title;
-        event(run,'NVIDIA planned '+run.spec.workflows.length+' custom workflows.');
+        event(run,selected.name+' planned '+run.spec.workflows.length+' custom workflows.');
         return;
       }
       const research=await advisory('research',{brief:run.request,repository:context});

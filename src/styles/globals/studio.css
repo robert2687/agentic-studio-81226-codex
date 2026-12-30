@@ -277,3 +277,6 @@ dialog>.window-close{position:sticky;top:0;float:right;justify-self:end;z-index:
   & > .workspace-divider{display:none}
   & > .ide-main:not(:has(.panel:not([hidden]))){display:none}
 }
+.model-links{font-size:.82rem;color:var(--muted);margin-top:8px}
+.model-links a{color:var(--accent)}
+#model-route{width:min(360px,100%);min-width:0}

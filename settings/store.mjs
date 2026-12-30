@@ -328,6 +328,7 @@ export function createSettings(filename,{notify=()=>{}}={}) {
     let result,ok=0;
     try {
       result=await operation();
+      if(result?.truncated)throw new ProviderError('invalid','Gemini reached the output token limit before finishing. Increase maximum output tokens in Settings → Model Registry or simplify the request.');
       ok=1;
       put('health',provider.id,{lastSuccess:stamp()});
       return result;
@@ -335,7 +336,7 @@ export function createSettings(filename,{notify=()=>{}}={}) {
       release();
       const input=Number.isFinite(result?.input)?result.input:null;
       const output=Number.isFinite(result?.output)?result.output:null;
-      const cost=model && model.inputPrice!==null && model.outputPrice!==null && ok
+      const cost=model && model.inputPrice!==null && model.outputPrice!==null && (ok||result?.truncated)
         ? (model.inputPrice*(input??inputEstimate)+model.outputPrice*(output??Math.ceil((result?.text?.length??0)/3)))/1e6 : null;
       const modelName=model?.name??'—';
       addUsage(stamp(),provider.name,modelName,agent,ok,input,output,cost,Date.now()-start,
@@ -408,8 +409,24 @@ export function createSettings(filename,{notify=()=>{}}={}) {
   }
   function choices() {
     return Object.fromEntries([['agent',{name:'Agent-specific model routing',vision:true}],...all('model').filter(model=>activeModel(model.id)&&model.type!=='embeddings').map(model=>[
-      'model:'+model.id,{name:model.name,vision:model.capabilities.includes('images'),customSource:activeModel(model.id).provider.type==='nvidia'}
+      'model:'+model.id,{name:model.name,vision:model.capabilities.includes('images'),customSource:compatible(model,'coding'),provider:providerTypes[activeModel(model.id).provider.type].label}
     ])]);
+  }
+  function automaticModel(images=false) {
+    const preferred=profile().defaultModel;
+    const rank=model=>[model.id===preferred,model.test?.status==='connected',model.type==='code',model.max];
+    const eligible=all('model').filter(model=>{
+      const provider=activeModel(model.id)?.provider;
+      return provider&&compatible(model,'coding')&&(!images||model.capabilities.includes('images'))&&
+        (!model.test||model.test.status==='connected')&&
+        (providerTypes[provider.type].local||getSecret.get(model.id)||getSecret.get(provider.id));
+    });
+    eligible.sort((a,b)=>{
+      const left=rank(a),right=rank(b);
+      for(let i=0;i<left.length;i++)if(left[i]!==right[i])return Number(right[i])-Number(left[i]);
+      return a.id.localeCompare(b.id);
+    });
+    return eligible.length?'model:'+eligible[0].id:null;
   }
   function candidates(selection,agent) {
     if(selection==='agent'&&(!agentProfile(agent).enabled||agentProfile(agent).maxRequests===0)) return [];
@@ -536,5 +553,5 @@ export function createSettings(filename,{notify=()=>{}}={}) {
       count(data?.usage?.prompt_tokens??data?.prompt_eval_count),count(data?.usage?.completion_tokens??data?.eval_count),
       null,latency,null,release??null,null);
   }
-  return {workspaceGet:id=>get('workspace',id),workspacePut:(id,value)=>put('workspace',id,value),recordLegacy,ledger:since=>ledgerRows.all(since),view,choices,vision,invoke,hasRoute,allowsFallback,usage,agentProfile,agentSave,general,generalSave,automation,automationSave,enforceApproval,enforceWorkflow,backup,restoreBackup,diagnostics,audit,providerSave,modelSave,routeSave,profileSave,testConnection,testDraft,deleteConfig,duplicateModel,credentials,authorize,profile,close:()=>db.close()};
+  return {workspaceGet:id=>get('workspace',id),workspacePut:(id,value)=>put('workspace',id,value),recordLegacy,ledger:since=>ledgerRows.all(since),view,choices,automaticModel,vision,invoke,hasRoute,allowsFallback,usage,agentProfile,agentSave,general,generalSave,automation,automationSave,enforceApproval,enforceWorkflow,backup,restoreBackup,diagnostics,audit,providerSave,modelSave,routeSave,profileSave,testConnection,testDraft,deleteConfig,duplicateModel,credentials,authorize,profile,close:()=>db.close()};
 }

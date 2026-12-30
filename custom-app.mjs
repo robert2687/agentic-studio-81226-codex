@@ -162,11 +162,11 @@ export async function writeCustom(run,settings,signal,context,log){
       prompt:JSON.stringify({brief:run.request,plan:run.spec,context,correction,allowedCollections:run.spec.resources?.map(r=>r.id)}),
       images:run.attachments.filter(f=>f.type.startsWith('image/')),plainText:true,signal,releaseId:run.id
     },text=>text,{maxRequests:1});
-    if(!result)throw Error('Selected NVIDIA model is unavailable for coding.');
+    if(!result)throw Error('Selected model is unavailable for coding.');
     run.tokens+=result.tokens;
     try{
       const files=await assembleCustom(run.spec,result.value);
-      log('NVIDIA generated custom HTML, CSS and JavaScript with '+result.model+'.');
+      log(result.model+' generated custom HTML, CSS and JavaScript.');
       return files;
     }catch(error){
       if(attempt)throw Error('Custom source failed validation: '+error.message);

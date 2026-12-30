@@ -149,7 +149,7 @@ export async function discover(provider,secret) {
 }
 
 const textParts = parts => (parts??[]).filter(part=>!part.thought).map(part=>part.text??'').join('');
-function decoded(response,type,streaming) {
+export function decoded(response,type,streaming) {
   let items;
   try {
     if (streaming && /event-stream|ndjson/i.test(response.type)) {
@@ -161,7 +161,7 @@ function decoded(response,type,streaming) {
       if (!items.length) throw Error();
     } else items=[JSON.parse(response.text)];
   } catch { throw new ProviderError('invalid','The model returned an unreadable response.'); }
-  let text='',input,output;
+  let text='',input,output,truncated=false;
   for (const data of items) {
     if (data.error || data.type==='error') throw new ProviderError('invalid','The provider reported an error while generating.');
     if (type==='anthropic'){
@@ -169,6 +169,7 @@ function decoded(response,type,streaming) {
       input=data.usage?.input_tokens??data.message?.usage?.input_tokens??input;
       output=data.usage?.output_tokens??data.message?.usage?.output_tokens??output;
     }else if(type==='gemini'){
+      truncated ||= data.candidates?.[0]?.finishReason==='MAX_TOKENS';
       text+=textParts(data.candidates?.[0]?.content?.parts);
       const usage=data.usageMetadata;
       input=usage?.promptTokenCount??input;
@@ -184,8 +185,8 @@ function decoded(response,type,streaming) {
       output=data.usage?.completion_tokens??output;
     }
   }
-  if (!text.trim()) throw new ProviderError('invalid','The model returned no usable text. Check the model, output limit, and provider access.');
-  return {text,input,output};
+  if (!truncated&&!text.trim()) throw new ProviderError('invalid','The model returned no usable text. Check the model, output limit, and provider access.');
+  return {text,input,output,truncated};
 }
 
 export async function generate(provider,model,secret,config,{system,prompt,images=[],signal,onDelta,plainText=false,responseSchema}) {
