@@ -336,4 +336,4 @@ for(const event of ['SIGINT','SIGTERM'])process.once(event,()=>{
   for(const controller of active.values())controller.abort();
   quality.close();
 });
-server.listen(port,containerMode?'0.0.0.0':'127.0.0.1',()=>console.log('Agentic Studio running at http://127.0.0.1:'+server.address().port));
+server.listen(port,process.env.STUDIO_BIND??(containerMode?'0.0.0.0':'127.0.0.1'),()=>console.log('Agentic Studio running at http://127.0.0.1:'+server.address().port));
