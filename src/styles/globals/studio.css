@@ -263,3 +263,16 @@ body[data-interface=simple] .composer-footer{flex-wrap:wrap}
 .workspace-control:is(.panel-close,.window-close):hover{background:#882744;border-color:#c94c70;color:white}
 dialog>.window-close{position:sticky;top:0;float:right;justify-self:end;z-index:5;width:30px;height:30px;margin-inline-start:8px}
 #editable-projects .row>button.danger-text{flex:none;margin-inline-start:auto}
+
+/* Keep the saved split for real documents. An empty preview belongs below the brief. */
+#ide-grid:has(.ide-side > #workspace-assistant:not([hidden])):not(:has(
+  .ide-main > .panel:not([hidden],#workspace-preview),
+  .ide-main > #workspace-preview:not([hidden]) iframe
+)){
+  grid-template-columns:minmax(0,1fr);
+  justify-items:center;
+  & > .ide-side{grid-row:1}
+  & > :is(.ide-side,.ide-main){width:min(100%,820px)}
+  & > .workspace-divider{display:none}
+  & > .ide-main:not(:has(.panel:not([hidden]))){display:none}
+}
