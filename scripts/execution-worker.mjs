@@ -44,7 +44,7 @@ async function perform(path, body, signal) {
         files: new Map([...files].filter(([name]) => include(name))),
       }),
     });
-    const result = await preview.build('worker', signal);
+    const result = await preview.build('worker', signal, undefined, body.target);
     return { assets: preview.exportAssets(result.url), logs:result.logs };
   }
   const { tests, containerId } = body;

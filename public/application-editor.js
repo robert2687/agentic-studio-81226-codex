@@ -383,46 +383,79 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
       })));
     markDirty();
   }
-  function frameFor(html,visual=false){
+  function frameFor(html,visual=false,defer=false){
     const frame=make('iframe');
     frame.title=visual?'Select a visible component':'Isolated application preview';
     frame.setAttribute('sandbox','allow-scripts allow-forms');
     frame.referrerPolicy='no-referrer';
-    frame.src='/api/editor/'+path('preview')+'?'+new URLSearchParams({entry:html,revision:String(refreshToken),...(visual?{visual:'1'}:{})});
+    if(!defer)frame.src='/api/editor/'+path('preview')+'?'+new URLSearchParams({entry:html,revision:String(refreshToken),...(visual?{visual:'1'}:{})});
     frame.dataset.viewport=visual?'desktop':viewport;
     previewFrame=frame;
     return frame;
   }
   const builtPreviews=new Map();
-  function renderPreview(target=area.surface){
+  function renderPreview(target=area.surface,sourceOnly=false){
     const html=project.files.filter(name=>/\.html$/i.test(name));
-    if(!html.length){target.replaceChildren(make('p','This project has no HTML entry. Open its source in Code Editor.','config-description'));return;}
-    const picker=options(html.map(name=>[name,name]),entry||html[0]);
-    picker.onchange=()=>{entry=picker.value;remember();renderPreview(target);};
+    const packages=project.files.filter(name=>/(^|\/)package\.json$/.test(name));
+    const targets=[...html,...packages.filter(name=>!html.includes(name.slice(0,-12)+'index.html'))];
+    if(!targets.length){
+      if(target===area.surface)area.inspector.replaceChildren();
+      const readme=project.files.find(name=>/(^|\/)readme(\.md|\.txt)?$/i.test(name));
+      const file=readme||project.files[0];
+      target.replaceChildren(make('p','No HTML or npm package found. This repository needs its own runtime.','config-description'));
+      if(file)target.append(button('Open '+file,()=>selectFile(file,{selectMode:true})));
+      return;
+    }
+    const picker=options(targets.map(name=>[name,name]),targets.includes(entry)?entry:targets[0]);
+    picker.onchange=()=>{entry=picker.value;builtPreviews.delete(project.project.id);remember();renderPreview(target);};
     const display=options([['desktop','Desktop'],['tablet','Tablet'],['mobile','Mobile']],viewport);
-    const frame=frameFor(picker.value);
+    const root=picker.value.replace(/[^/]+$/,'');
+    const manifest=root+'package.json';
+    const packageOnly=picker.value===manifest;
+    const npmApp=packageOnly||picker.value===root+'index.html'&&packages.includes(manifest);
+    const needsBuild=packageOnly||npmApp&&!sourceOnly&&project.files.some(name=>name.startsWith(root)&&/^(vite\.config\.|(?:src\/)?(?:main|index)\.(?:tsx?|jsx)$)/.test(name.slice(root.length)));
     const id=project.project.id;
-    const built=builtPreviews.get(id);
+    const built=!sourceOnly&&builtPreviews.get(id);
+    const frame=frameFor(picker.value,false,needsBuild||built);
     if(built)frame.src=built;
     display.onchange=()=>{viewport=display.value;frame.dataset.viewport=viewport;remember();};
     const stage=make('div',undefined,'application-preview');
-    stage.append(frame);
-    target.replaceChildren(row(field('HTML entry',picker),field('Viewport',display),
+    if(needsBuild&&!built){
+      const hint=make('p','Choose Build Preview to bundle the selected frontend. The package must support Vite or produce a static website with npm run build.','config-description');
+      stage.append(hint);
+    }else stage.append(frame);
+    if(npmApp&&!built&&!sourceOnly){
+      const initial=stage.firstElementChild;
+      request(path('vite-cache')+'?target='+encodeURIComponent(manifest)).then(result=>{
+        if(result.url&&initial?.isConnected&&project?.project.id===id){
+          builtPreviews.set(id,result.url);
+          renderPreview(target);
+        }
+      }).catch(()=>{});
+    }
+    target.replaceChildren(row(field('Preview target',picker),field('Viewport',display),
       button('Refresh',()=>{refreshToken++;renderPreview(target);}),
-      ...(project.files.includes('package-lock.json')?[button('Build Vite Preview',async control=>{
-        if(!window.confirm('Install locked npm packages and build the saved project in Docker? The build runs offline without host credentials.'))return;
-        control.disabled=true;status('Building an isolated Vite preview…');
+      ...(npmApp?[button('Build Preview',async control=>{
+        if(!window.confirm('Download dependencies for '+manifest+' and run Vite or the repository’s build script offline in Docker? Without a package lock, versions are resolved temporarily.'))return;
+        control.disabled=true;control.textContent='Building…';
+        const progress=make('p','Building '+manifest+' in Docker…','config-description');
+        if(!built)stage.replaceChildren(progress);
+        status('Building an isolated web preview…');
         try{
           const response=await fetch('/api/editor/projects/'+id+'/vite-build',{method:'POST',
-            headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:true})});
+            headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:true,target:manifest})});
           const result=await response.json();
           if(!response.ok)throw Error(result.error);
-          builtPreviews.set(id,result.url);
-          if(project?.project.id===id&&stage.isConnected){renderPreview(target);status('Isolated Vite preview built.');}
-        }catch(error){if(project?.project.id===id)status(error.message,true);}
-        finally{control.disabled=false;}
+          if(project?.project.id===id&&stage.isConnected&&control.isConnected){
+            builtPreviews.set(id,result.url);
+            renderPreview(target);status('Isolated web preview built.');
+          }
+        }catch(error){
+          progress.textContent=error.message;
+          if(project?.project.id===id)status(error.message,true);
+        }finally{control.disabled=false;control.textContent='Build Preview';}
       },'primary')]:[]),
-      ...(built?[button('Source Preview',()=>{builtPreviews.delete(id);renderPreview(target);})]:[]),
+      ...(!packageOnly&&(built||needsBuild)?[button('Source Preview',()=>{builtPreviews.delete(id);renderPreview(target,true);})]:[]),
       button('Stop',()=>{pausePreview();stage.replaceChildren(button('Run preview',()=>renderPreview(target)));}),
       button('Full screen',()=>stage.requestFullscreen().catch(error=>status(error.message,true)))),
       stage);
@@ -612,7 +645,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
       const info=await request(base+'/approvals','POST',payload);
       const panel=make('div',undefined,'copilot-review');
       const impact={
-        'build.start':'Install the locked npm packages without lifecycle scripts and build offline in Docker.',
+        'build.start':'Install npm packages without lifecycle scripts and build offline in Docker. Without a lockfile, versions are resolved temporarily.',
         'tests.run':'Execute the listed tests against saved source in isolated containers.',
         'editor.restore_snapshot':'Save a recovery snapshot and restore the listed files, including any deletions.',
         'agents.start_task':'Delegate one task. Model tasks send the description and assigned project knowledge to the configured provider.',

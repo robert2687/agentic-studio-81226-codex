@@ -64,6 +64,7 @@ export function editorRoutes(service,{authorized,send,readBody,memory,quality,or
           if(action==='executions')return reply(200,jobs.list(id,conversation));
           return jobs.stream(id,searchParams.get('id'),request,response);
         }
+        if(action==='vite-cache'){await editor.describe(id);return reply(200,{url:await vite.cached(id,searchParams.get('target')??undefined)});}
         if(!action)return reply(200,await editor.describe(id));
         if(action==='file')return reply(200,{contents:await editor.read(id,searchParams.get('path'))});
         if(action==='compare-snapshot')return reply(200,withDiff(await editor.snapshotChanges(id,searchParams.get('id'))));
@@ -96,11 +97,12 @@ export function editorRoutes(service,{authorized,send,readBody,memory,quality,or
           return reply(200,await tools.execute(id,{execution:randomUUID(),tool:mode==='ask'?'assistant.ask':'editor.propose_patch',mode,confirm,args}));
         }
         if(action==='vite-build'){
-          if((await readBody(request,{limit:1024})).confirm!==true)throw Error('Explicitly approve building the imported project.');
+          const buildRequest=await readBody(request,{limit:1024});
+          if(buildRequest.confirm!==true)throw Error('Explicitly approve building the imported project.');
           await editor.describe(id);
           try{
-            const result=await vite.build(id,controller.signal);
-            editor.assistant.record(id,'build','Isolated Vite preview build completed. Tests not run.');
+            const result=await vite.build(id,controller.signal,undefined,buildRequest.target);
+            editor.assistant.record(id,'build','Isolated web preview build completed. Tests not run.');
             return reply(201,result);
           }catch(error){
             editor.assistant.record(id,'build',controller.signal.aborted?'Build cancelled.':'Build failed: '+sanitize(error.message));
