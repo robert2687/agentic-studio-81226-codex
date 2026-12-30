@@ -1,0 +1,19 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createStore} from './data.mjs';
+
+const schema=JSON.parse(await readFile(new URL('schema.json',import.meta.url),'utf8'));
+for(const resource of schema.resources){
+  test(resource.label+' record lifecycle',t=>{
+    const store=createStore(schema,':memory:');
+    t.after(()=>store.close());
+    const values=Object.fromEntries(resource.fields.map(f=>[f.id,
+      f.type==='number'?10:f.type==='date'?'2026-01-01':f.options?.[0]??'Example']));
+    const {id}=store.create(resource.id,values);
+    assert.deepEqual(store.get(resource.id,id).values,values);
+    assert.deepEqual(store.update(resource.id,id,values).values,values);
+    store.remove(resource.id,id);
+    assert.equal(store.list(resource.id).length,0);
+  });
+}

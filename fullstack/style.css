@@ -40,3 +40,12 @@ dialog{border:1px solid var(--line);border-radius:12px;max-width:92vw;color:var(
 dialog::backdrop{background:#102e2480}
 :focus-visible{outline:2px solid #278662;outline-offset:3px}
 @media(max-width:680px){.workspace{grid-template-columns:1fr}.editor{grid-row:1}}
+#metrics{display:flex;flex-wrap:wrap;gap:12px;margin:18px 0}
+#metrics div{flex:1 1 140px;background:#e1f1e9;border-radius:12px;padding:14px 18px;overflow-wrap:anywhere}
+#metrics strong{display:block;font-size:1.55rem}
+#metrics span{color:var(--muted);font-size:.85rem}
+#board{display:flex;gap:12px;overflow:auto;margin-top:16px}
+#board section{flex:1 0 165px;background:var(--bg);padding:12px;border-radius:10px}
+#board h3{margin:0 0 12px;font-size:.95rem;overflow-wrap:anywhere}
+#board button{width:100%;margin-bottom:8px;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.records-panel select{width:auto;max-width:100%}

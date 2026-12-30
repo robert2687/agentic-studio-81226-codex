@@ -53,11 +53,17 @@ const categories=[
   [/appointments?|booking|reservations?|calendar/i,[
     collection('bookings','Bookings',name('Booking name'),field('customer','Customer'),field('date','Date','date',{required:true}),field('time','Time'),state('Pending','Confirmed','Complete','Cancelled'),notes)
   ]],
-  [/books?|librar(y|ies)/i,[
+  [/\bbooks?\b|librar(y|ies)/i,[
     collection('books','Books',name('Book title'),field('author','Author'),field('isbn','ISBN'),state('Available','Checked out','Archived'),notes)
   ]],
-  [/expenses?|budgets?|invoices?/i,[
+  [/expenses?|budgets?|finance/i,[
     collection('expenses','Expenses',name('Description'),field('date','Date','date',{required:true}),field('amount','Amount','number',{required:true}),field('category','Category'),state('Pending','Approved','Paid'),notes)
+  ]],
+  [/invoices?|billing/i,[
+    collection('invoices','Invoices',name('Invoice number'),field('client','Client'),field('amount','Amount','number',{required:true}),field('due','Due date','date'),state('Draft','Sent','Paid','Overdue'),notes)
+  ]],
+  [/orders?|e-commerce|ecommerce/i,[
+    collection('orders','Orders',name('Order number'),field('customer','Customer'),field('total','Order total','number'),state('Received','Processing','Shipped','Delivered','Cancelled'),notes)
   ]],
   [/tasks?|project|issues?|tickets?|todo/i,[
     collection('tasks','Tasks',name('Task title'),field('owner','Owner'),field('due','Due date','date'),state('To do','In progress','Done'),notes)
@@ -65,11 +71,24 @@ const categories=[
 ];
 
 export function localFullStackPlan(base,brief) {
-  const match=categories.find(([pattern])=>pattern.test(brief));
+  const slug=text=>text.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  const custom=brief.split(/\r?\n/).filter(line=>/^\s*collection\s+/i.test(line)).map(line=>{
+    const parts=/^\s*collection\s+([^:]+):(.+)$/i.exec(line);
+    if(!parts)throw Error('Use Collection Vehicles: Model*, Mileage number, Status [Ready|Busy]');
+    return collection(slug(parts[1]),parts[1],...parts[2].split(',').map(token=>{
+      const required=token.trim().endsWith('*');
+      const raw=token.trim().replace(/\*$/,'').trim();
+      const options=/\[([^\]]+)\]$/.exec(raw);
+      const type=options?'select':/\s+(number|date|text|multiline)$/i.exec(raw)?.[1]?.toLowerCase()??'text';
+      const label=raw.replace(/\[.*\]$|\s+(number|date|text|multiline)$/i,'').trim();
+      return field(slug(label),label,type,{required,options:options?.[1].split('|')});
+    }));
+  });
+  const inferred=categories.filter(([pattern])=>pattern.test(brief)).flatMap(([,items])=>items);
+  const resources=custom.length?custom:inferred;
   return fullStackSchema({
-    title:base.title,
-    summary:base.summary,
-    resources:match?.[1] ?? [collection('records','Records',name(),field('category','Category'),state('Open','In progress','Complete'),notes)]
+    title:base.title,summary:base.summary,
+    resources:resources.length?resources:[collection('records','Records',name(),field('category','Category'),state('Open','In progress','Complete'),notes)]
   });
 }
 
@@ -81,9 +100,10 @@ function page(schema) {
 <body><header><div class="brand">${escaped(schema.title)}</div><nav id="collections" aria-label="Collections"></nav></header>
 <main><div class="intro"><h1 id="collection-title"></h1><p>${escaped(schema.summary)}</p></div>
 <p class="preview-note" hidden>Preview records reset when this preview closes. Run the exported app to store records in SQLite.</p>
-<div class="workspace"><section class="panel records-panel" aria-label="Records"><div class="toolbar">
+<div id="metrics"></div><div class="workspace"><section class="panel records-panel" aria-label="Records"><div class="toolbar">
 <label>Search records<input id="record-search" type="search" placeholder="Search any field"></label><div id="status-chart"></div><p id="record-count" aria-live="polite"></p></div>
-<p class="empty" id="empty-records"></p><div class="table-wrap"><table id="records" hidden><thead id="record-head"></thead><tbody id="record-body"></tbody></table></div></section>
+<div class="form-actions"><select aria-label="Filter by choice" id="choice"></select><button id="layout" class="secondary">Board</button><button id="export" class="secondary">Export JSON</button></div>
+<div id="board"></div><p class="empty" id="empty-records"></p><div class="table-wrap"><table id="records" hidden><thead id="record-head"></thead><tbody id="record-body"></tbody></table></div></section>
 <section class="panel editor"><h2 id="form-title">New record</h2><form id="record-form"><div id="record-fields"></div>
 <div class="form-actions"><button class="primary" id="save-record" type="submit">Add record</button><button type="button" class="secondary" id="cancel-edit" hidden>Cancel</button></div></form></section></div>
 <p id="status" role="status"></p></main>
@@ -110,7 +130,7 @@ Open http://127.0.0.1:3000. Your records are stored in \`app.sqlite\` beside the
 
 Collections: ${collectionNames}.
 
-The browser interface supports adding, editing, searching, and deleting records. The same operations are available through the JSON API at \`/api/records/{collection}\`. Use the IDs in \`schema.json\`. Send record fields as a JSON object in POST and PUT requests.
+The browser interface supports adding, editing, searching, filtering, exporting and deleting records. Choice fields enable board view. Totals reflect matching records. Run npm test to verify each collection against an in-memory database. The same operations are available through the JSON API at \`/api/records/{collection}\`. Use the IDs in \`schema.json\`. Send record fields as a JSON object in POST and PUT requests.
 
 Set APP_PASSWORD before startup to require HTTP Basic login as studio. Keep the password outside the project. This is a single-user workspace that listens on the loopback interface. A shared deployment requires authentication, authorization, HTTPS, and a deployment-specific review.
 `;
@@ -126,8 +146,9 @@ export async function buildFullStack(schema) {
     'server.mjs':server,
     'data.mjs':data,
     'schema.json':JSON.stringify(schema,null,2)+'\n',
-    'package.json':JSON.stringify({name:'studio-generated-app',version:'1.0.0',private:true,type:'module',engines:{node:'>=22.15.0'},scripts:{start:'node server.mjs'}},null,2)+'\n',
+    'package.json':JSON.stringify({name:'studio-generated-app',version:'1.0.0',private:true,type:'module',engines:{node:'>=22.15.0'},scripts:{start:'node server.mjs',test:'node --test records.test.mjs'}},null,2)+'\n',
     '.gitignore':'*.sqlite*\nnode_modules/\n.env\n',
+    'records.test.mjs':await readFile(new URL('checks.txt',import.meta.url),'utf8'),
     'README.md':instructions(schema)
   };
 }

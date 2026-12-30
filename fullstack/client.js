@@ -77,9 +77,31 @@ function action(text,handler,className) {
   return button;
 }
 
-function renderTable() {
+const choice=element('choice');
+const layout=element('layout');
+let stage,boardMode=false;
+function matchingRecords(){
   const filter=query.value.trim().toLowerCase();
-  const matches=records.filter(record=>!filter || Object.values(record.values).some(value=>String(value).toLowerCase().includes(filter)));
+  return records.filter(({values})=>
+    (!choice.value||values[stage.id]===choice.value)&&
+    (!filter||Object.values(values).some(value=>String(value).toLowerCase().includes(filter))));
+}
+choice.onchange=renderTable;
+layout.onclick=()=>{boardMode=!boardMode;renderTable();};
+element('export').onclick=()=>{
+  const link=node('a');
+  const url=URL.createObjectURL(new Blob([JSON.stringify(matchingRecords(),null,2)],{type:'application/json'}));
+  link.href=url;
+  link.download=resource.id+'.json';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+function edit(record){
+  showForm(record);
+  form.querySelector('input,textarea,select').focus();
+}
+function renderTable() {
+  const matches=matchingRecords();
   const chart=element('status-chart');
   const statusField=resource.fields.find(field=>field.id==='status'&&field.type==='select');
   chart.replaceChildren(...(statusField?.options??[]).map(label=>{
@@ -87,9 +109,37 @@ function renderTable() {
     const bar=node('meter');bar.max=Math.max(1,matches.length);bar.value=total;
     const row=node('label',label+' '+total+' ');row.append(bar);return row;
   }));
-  element('record-count').textContent=filter?matches.length+' of '+records.length+' records':records.length+' records';
-  element('empty-records').textContent=matches.length?'':filter?'No records match your search.':'Add your first record using the form.';
-  table.hidden=!matches.length;
+  const metrics=element('metrics');
+  metrics.replaceChildren();
+  function metric(label,value){
+    const card=node('div');
+    card.append(node('span',label),node('strong',value.toLocaleString()));
+    metrics.append(card);
+  }
+  metric('Matching records',matches.length);
+  for(const field of resource.fields.filter(f=>f.type==='number')){
+    metric('Total · '+field.label,matches.reduce((sum,row)=>sum+(row.values[field.id]||0),0));
+  }
+  element('record-count').textContent=matches.length+' of '+records.length+' records';
+  element('empty-records').textContent=matches.length?'':records.length?'No matching records.':'Add your first record using the form.';
+  table.hidden=boardMode||!matches.length;
+  layout.textContent=boardMode?'Table':'Board';
+  const board=element('board');
+  board.replaceChildren();
+  if(boardMode){
+    for(const value of [...stage.options,'']){
+      const group=matches.filter(row=>(row.values[stage.id]||'')===value);
+      if(!value&&!group.length)continue;
+      const column=node('section');
+      column.append(node('h3',(value||'Unassigned')+' · '+group.length));
+      for(const row of group){
+        const title=resource.fields.find(field=>field!==stage&&row.values[field.id]);
+        column.append(action(title?row.values[title.id]:'Edit record',()=>edit(row),'secondary'));
+      }
+      board.append(column);
+    }
+    return;
+  }
   const heading=node('tr');
   heading.append(...resource.fields.map(field=>node('th',field.label)),node('th','Actions'));
   element('record-head').replaceChildren(heading);
@@ -97,10 +147,7 @@ function renderTable() {
     const row=node('tr');
     const actions=node('td');
     actions.className='record-actions';
-    actions.append(action('Edit',()=>{
-      showForm(record);
-      form.elements[resource.fields[0].id].focus();
-    },'secondary'),action('Delete',()=>confirmDelete(record),'danger'));
+    actions.append(action('Edit',()=>edit(record),'secondary'),action('Delete',()=>confirmDelete(record),'danger'));
     row.append(...resource.fields.map(field=>node('td',String(record.values[field.id] ?? ''))),actions);
     return row;
   }));
@@ -146,6 +193,12 @@ async function deleteRecord(record) {
 
 function openCollection(collection) {
   resource=collection;
+  stage=resource.fields.find(f=>f.id==='status'&&f.type==='select')??resource.fields.find(f=>f.type==='select');
+  boardMode=false;
+  choice.hidden=layout.hidden=!stage;
+  const all=node('option',stage?'All · '+stage.label:'All');
+  all.value='';
+  choice.replaceChildren(all,...(stage?.options??[]).map(value=>node('option',value)));
   element('collection-title').textContent=resource.label;
   for (const button of element('collections').children) {
     button.setAttribute('aria-pressed',String(button.dataset.resource===resource.id));

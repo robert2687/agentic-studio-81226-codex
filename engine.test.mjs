@@ -184,3 +184,15 @@ test('full-stack planning accepts a custom schema attachment', async () => {
   assert.deepEqual(run.spec.resources.map(resource=>resource.id),['films','directors']);
   assert.equal(run.files,undefined);
 });
+
+test('full-stack planner combines modules and supports explicit collections',async()=>{
+  const {localFullStackPlan}=await import('./fullstack/generator.mjs');
+  const plan=brief=>localFullStackPlan({title:'Workspace'},brief).resources;
+  assert.deepEqual(plan('CRM with tasks, bookings and invoices').map(r=>r.id),['contacts','leads','companies','bookings','invoices','tasks']);
+  const [vehicles,jobs]=plan('Fleet app\nCollection Vehicles: Model*, Mileage number, Status [Ready|Busy]\nCollection Jobs: Deadline date, Details multiline');
+  assert.equal(vehicles.fields[0].required,true);
+  assert.equal(vehicles.fields[1].type,'number');
+  assert.deepEqual(vehicles.fields[2].options,['Ready','Busy']);
+  assert.deepEqual(jobs.fields.map(f=>f.type),['date','multiline']);
+  assert.throws(()=>plan('Collection Jobs: Name, Name'),/unique/);
+});

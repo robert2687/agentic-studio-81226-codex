@@ -91,7 +91,8 @@
               <div class="panel-heading"><span class="square blue" data-icon="terminal"></span><div><h2 id="request-title">Build brief</h2><p>Describe what you want to ship.</p></div><button type="button" class="subtle example" id="example"><span data-icon="spark"></span> Use example</button></div>
               <form id="request">
                 <div class="build-type"><label for="build-type">Build type</label><select id="build-type"><option value="full-stack">Full-stack app</option><option value="prototype">Static prototype</option></select></div>
-                <label class="sr-only" for="brief">Product brief</label><textarea id="brief" required maxlength="12000" placeholder="Build a project tracker for a small design team…"></textarea>
+                <label class="sr-only" for="brief">Product brief</label><textarea id="brief" required maxlength="12000" placeholder="Build a CRM with clients, invoices and tasks…"></textarea>
+                <details class="build-options"><summary>Custom full-stack collections</summary><p>For the built-in generator, add one line per collection to define up to six modules. These replace automatic detection. Use * for required fields.</p><code>Collection Vehicles: Model*, Mileage number, Next service date, Status [Ready|Busy]</code></details>
                 <div id="repository-field" hidden><label for="repository">Public GitHub repository</label><input id="repository" type="url" placeholder="https://github.com/owner/repository"></div>
                 <div id="attachments"></div>
                 <p id="draft-status" class="draft-status" aria-live="polite"></p>
