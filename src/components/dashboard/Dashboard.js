@@ -45,14 +45,19 @@ export function mountDashboard(root,{run,build,icons,storage,modelName}){
     }
     brief.focus();
   });
-  actions.append(submit,enhance,link('Advanced build','studio','studio-link'));
+  const type=element('select');
+  type.setAttribute('aria-label','Build type');
+  type.add(new Option('Auto from prompt','auto'));
+  type.add(new Option('Full-stack app','full-stack'));
+  type.add(new Option('Static prototype','prototype'));
+  actions.append(type,submit,enhance,link('Advanced build','studio','studio-link'));
   const feedback=note('');feedback.setAttribute('role','status');
   create.append(glyph('spark'),element('h2','Build an app'),element('p','Describe your idea and let AI build a new application.'),brief,actions,feedback);
   create.onsubmit=async event=>{
     event.preventDefault();
     if(submit.disabled)return;
     submit.disabled=true;feedback.textContent='Starting build…';
-    try{await build(brief.value);}
+    try{await build(brief.value,type.value);}
     catch(error){feedback.textContent=error.message;}
     finally{submit.disabled=false;}
   };
@@ -233,5 +238,5 @@ export function mountDashboard(root,{run,build,icons,storage,modelName}){
   insights.ontoggle=()=>{
     if(insights.open&&state&&!selection)choose(state.projects[0]?.id);
   };
-  return {open(){feedback.textContent='Static prototype · '+modelName();return load();},close(){generation++;pending?.abort();detailController?.abort();}};
+  return {open(){feedback.textContent='Generator · '+modelName();return load();},close(){generation++;pending?.abort();detailController?.abort();}};
 }

@@ -363,7 +363,7 @@ async function view(name,id,initial){
       if(currentView!==navigation)return;
       dashboardPanel??=mountDashboard($('dashboard-root'),{
         run:navigate,icons:paintIcons,storage,modelName:()=>$('model-route').selectedOptions[0]?.textContent,
-        build:brief=>buildApp({brief,mode:'professional',buildType:'prototype',repository:'',attachments:[]})
+        build:(brief,buildType)=>buildApp({brief,mode:'professional',buildType,repository:'',attachments:[]})
       });
       dashboardPanel.open();
 

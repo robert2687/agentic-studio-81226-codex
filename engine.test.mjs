@@ -196,3 +196,36 @@ test('full-stack planner combines modules and supports explicit collections',asy
   assert.deepEqual(jobs.fields.map(f=>f.type),['date','multiline']);
   assert.throws(()=>plan('Collection Jobs: Name, Name'),/unique/);
 });
+
+test('quick builds infer application type and use prompt-specific fields',async()=>{
+  const detect=brief=>normalize({brief,buildType:'auto'}).buildType;
+  assert.equal(detect('Build a calculator'),'prototype');
+  assert.equal(detect('Make an inventory database'),'full-stack');
+  const run=makeRun('Track pets with name, age, birthday and notes','plan');
+  run.buildType='full-stack';
+  await execute(run,new AbortController().signal);
+  assert.deepEqual(run.spec.resources[0].fields.map(f=>f.type),['text','number','date','multiline']);
+});
+
+test('Quizmaster produces a playable round in both build modes',async()=>{
+  for(const buildType of ['prototype','full-stack']){
+    const run={...makeRun('build quizmaster application game'),buildType};
+    await execute(run,new AbortController().signal);
+    assert.equal(run.status,'completed');
+    assert.equal(run.spec.kind,'quiz');
+    assert.match(run.files['app.js'],/Start quiz/);
+    assert.equal(Boolean(run.files['server.mjs']),buildType==='full-stack');
+  }
+});
+
+test('developer website keeps portfolio content when the selected model returns empty text',async()=>{
+  for(const buildType of ['auto','full-stack']){
+    const run={...makeRun('build web page for developer'),...normalize({brief:'build web page for developer',buildType}),route:'model:test'};
+    const settings={choices:()=>({'model:test':{}}),invoke:async()=>{throw Error('No usable text');},allowsFallback:()=>true};
+    await execute(run,new AbortController().signal,settings);
+    assert.equal(run.status,'completed',run.error);
+    assert.equal(run.spec.kind,'landing');
+    assert.match(run.files['index.html'],/Selected work/);
+    if(buildType==='full-stack')assert.match(run.files['app.js'],/api\/records\/projects/);
+  }
+});

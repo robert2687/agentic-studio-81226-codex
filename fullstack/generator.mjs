@@ -84,6 +84,18 @@ export function localFullStackPlan(base,brief) {
       return field(slug(label),label,type,{required,options:options?.[1].split('|')});
     }));
   });
+  // Plain-language briefs can describe their own data model without schema syntax.
+  const described=/\b(?:track|manage|record|log)\s+([a-z][a-z -]{1,35}?)\s+with\s+([^.!?\n]+)/i.exec(brief);
+  if(!custom.length&&described&&described[2].includes(',')){
+    const labels=described[2].split(/,\s*(?:and\s+)?|\s+and\s+/i).map(x=>x.trim()).filter(Boolean);
+    const fields=labels.map((label,i)=>{
+      const type=/\b(date|deadline|due|birthday)\b/i.test(label)?'date':
+        /\b(price|cost|mileage|amount|quantity|count|hours|weight|rating|total|age)\b/i.test(label)?'number':
+        /\b(notes|description|comments)\b/i.test(label)?'multiline':'text';
+      return slug(label)==='status'?state('New','In progress','Done'):field(slug(label),label,type,{required:i===0});
+    });
+    custom.push(collection(slug(described[1]),described[1],...fields));
+  }
   const inferred=categories.filter(([pattern])=>pattern.test(brief)).flatMap(([,items])=>items);
   const resources=custom.length?custom:inferred;
   return fullStackSchema({
