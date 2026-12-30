@@ -7,7 +7,7 @@
     "node": ">=22.15.0"
   },
   "scripts": {
-    "start": "node server.mjs",
+    "start": "NODE_ENV=production STUDIO_DATA_DIR=/tmp/agentic-studio-data STUDIO_BIND=0.0.0.0 node server.mjs",
     "test": "node --test",
     "check": "npm test && node scripts/check-foundation.mjs && node scripts/check-command.mjs",
     "start:cloudflare": "node --env-file=.env server.mjs",
@@ -15,9 +15,10 @@
     "deploy": "node --env-file=.env scripts/tunnel.mjs --run",
     "preview": "node server.mjs",
     "dev": "node server.mjs",
-    "build": "docker build -t agentic-studio:qa .",
+    "build": "node -e \"console.log('Agentic Studio runs from source; there is nothing to compile.')\"",
+    "qa:image": "docker build -t agentic-studio:qa .",
     "test:e2e": "node scripts/check-browser.mjs",
-    "test:apps": "npm run build && node scripts/check-apps.mjs",
+    "test:apps": "npm run qa:image && node scripts/check-apps.mjs",
     "test:compose": "sh scripts/check-compose.sh",
     "verify": "npm run check && npm run test:e2e",
     "doctor": "node scripts/doctor.mjs"
