@@ -732,7 +732,28 @@ export function mountSettings(root,onChanged,workspace,integration={}){
     },result=>'Restored '+result.providers+' providers and '+result.models+' models.'),'primary');
     restore.disabled=true;
     upload.onchange=approval.onchange=()=>{restore.disabled=!upload.files.length||!approval.checked;};
-    return [card('Export configuration','Includes provider and model definitions, agent settings, routes, budgets, and browser preferences. Credentials and GitHub sessions are excluded.',row(download)),
+    const source=input('','file');source.accept='.json,application/json';
+    const consent=check(false);
+    const importButton=button('Import projects',()=>perform(importButton,async()=>{
+      const file=source.files[0];
+      if(!file||file.size>32_000_000||!consent.checked)throw Error('Choose a source backup under 32 MB and confirm import.');
+      const {version,projects}=JSON.parse(await file.text());
+      if(version!==1||!Array.isArray(projects)||!projects.length||projects.length>100)throw Error('Choose a Studio source backup with 1 to 100 projects.');
+      let count=0;
+      for(const {name,files} of projects){
+        notify('Importing project '+(count+1)+' of '+projects.length);
+        const response=await fetch('/api/github/projects/restore',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({name,files,version,confirm:true})});
+        if(!response.ok)throw Error(count+' imported. Stopped at '+name+'. '+((await response.json()).error??'Import failed.'));
+        count++;
+      }
+      return count;
+    },count=>'Imported '+count+' editable projects.'),'primary');
+    importButton.disabled=true;
+    source.onchange=consent.onchange=()=>{importButton.disabled=!source.files.length||!consent.checked;};
+    return [card('Import project source','Creates new editable copies from a Studio source backup. Exclude secrets before upload. Git history and account links stay local.',
+        label('Project backup file',source),label('Approve project import',consent),row(importButton)),
+      card('Export configuration','Includes provider and model definitions, agent settings, routes, budgets, and browser preferences. Credentials and GitHub sessions are excluded.',row(download)),
       card('Restore configuration','Studio adds new provider and model records and replaces defaults and model routes with the saved configuration.',
         label('Configuration file',upload),label('Approve configuration restore',approval),row(restore))];
   }

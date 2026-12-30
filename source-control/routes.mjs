@@ -1,3 +1,4 @@
+import {restoreSource} from './restore.mjs';
 import { problem, requireSession } from '../platform/http.mjs';
 
 export function sourceControlRoutes(service,{authorized,send,readBody}) {
@@ -14,6 +15,8 @@ export function sourceControlRoutes(service,{authorized,send,readBody}) {
     }
     try{
       requireSession(request,authorized,'Open Settings to authorize source control on this machine.');
+      if(pathname==='/api/github/projects/restore'&&method==='POST')
+        return reply(201,await restoreSource(service,await readBody(request,{limit:8_000_000})));
       if(pathname==='/api/github' && method==='GET') return reply(200,service.status());
       if(pathname==='/api/github/oauth/start' && method==='POST'){
         const data=await readBody(request);

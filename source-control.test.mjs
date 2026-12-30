@@ -217,3 +217,17 @@ test('project Trash survives restart and permanent deletion stays inside managed
   assert.equal(service.projectCatalog().length,0);
   assert.equal(await workspaceFile(dir,'keep.txt'),'outside project');
 });
+
+test('source restore validates before creating an independent editable project',async t=>{
+  const {restoreSource}=await import('./source-control/restore.mjs');
+  const dir=await temp(t);
+  const service=await createSourceControl({dir,buildFiles:()=>null,settings:{}});
+  t.after(()=>service.close());
+  const body={version:1,confirm:true,name:'Example',files:{'src/index.js':'export default 1;'}};
+  await assert.rejects(restoreSource(service,{...body,confirm:false}));
+  for(const path of ['../outside','.git/config','backend/.env.local','key.pem'])
+    await assert.rejects(restoreSource(service,{...body,files:{[path]:'x'}}));
+  const result=await restoreSource(service,body);
+  assert.equal(result.count,1);
+  assert.equal(await workspaceFile(join(dir,'git-projects',result.id),'src/index.js'),'export default 1;');
+});
