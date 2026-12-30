@@ -231,3 +231,17 @@ test('source restore validates before creating an independent editable project',
   assert.equal(result.count,1);
   assert.equal(await workspaceFile(join(dir,'git-projects',result.id),'src/index.js'),'export default 1;');
 });
+
+test('source imports are editable on runtimes without Git CLI',async t=>{
+  const {initializeProject,fileList}=await import('./source-control/git.mjs');
+  const dir=await temp(t);
+  const original=process.env.PATH;
+  try{
+    process.env.PATH=dir;
+    await initializeProject(dir,{'src/main.js':'hello','.gitignore':'ignored.txt','ignored.txt':'hidden'});
+    assert.deepEqual(await fileList(dir),['.gitignore','src/main.js']);
+    await writeWorkspaceFile(dir,'added.txt','new',{create:true});
+    assert.ok((await fileList(dir)).includes('added.txt'));
+  }finally{process.env.PATH=original;}
+  assert.equal((await inspect(dir)).branch,'main');
+});

@@ -30,6 +30,7 @@
     "acorn-walk": "8.3.5",
     "diff": "9.0.0",
     "esbuild": "0.28.2",
+    "isomorphic-git": "1.47.2",
     "lucide-react": "0.546.0",
     "mysql2": "3.27.0",
     "parse5": "8.1.1",

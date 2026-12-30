@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { link, mkdir, lstat, mkdtemp, open, realpath, readFile, readdir, rename, rm, unlink } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import fs, { constants } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 export const repoName=/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i;
@@ -54,7 +54,7 @@ export function git(cwd,args,{remote,token,author,allowed=[0],signal,onProgress,
       pending=lines.pop();
       for(const line of lines)if(line.trim())onProgress(redact(line).trim().slice(0,350));
     });
-    child.on('error',()=>{cleanup();reject(Error('Git is unavailable. Install Git and restart Studio.'));});
+    child.on('error',error=>{cleanup();reject(Object.assign(Error('Git is unavailable. Install Git and restart Studio.'),{gitMissing:error.code==='ENOENT'}));});
     child.on('close',code=>{
       cleanup();
       if(signal?.aborted)return reject(signal.reason);
@@ -210,8 +210,29 @@ export async function removeWorkspaceFile(cwd,path,expected){
   if(await workspaceFile(cwd,path)!==expected)throw Error('The file changed before deletion.');
   await unlink(file);
 }
+// Used only for a newly allocated, empty Studio project directory.
+export async function initializeProject(cwd,files){
+  try{await git(cwd,['init','-b','main']);}
+  catch(error){
+    if(!error.gitMissing)throw error;
+    if((await readdir(cwd)).length)throw Error('Choose an empty project directory.');
+    const {init}=await import('isomorphic-git');
+    await init({fs,dir:cwd,defaultBranch:'main'});
+    for(const [name,value] of Object.entries(files??{}))await writeWorkspaceFile(cwd,name,value,{create:true});
+    return;
+  }
+  if(files)await importFiles(cwd,files);
+}
+
 export async function fileList(cwd){
-  return [...new Set((await output(cwd,['ls-files','-z','--cached','--others','--exclude-standard'])).split('\0').filter(Boolean))].sort().slice(0,1000);
+  try{
+    return [...new Set((await output(cwd,['ls-files','-z','--cached','--others','--exclude-standard'])).split('\0').filter(Boolean))].sort().slice(0,1000);
+  }catch(error){
+    if(!error.gitMissing)throw error;
+    const {statusMatrix}=await import('isomorphic-git');
+    const rows=await statusMatrix({fs,dir:cwd});
+    return rows.filter(([,head,worktree])=>worktree).map(([name])=>filePath(name)).sort().slice(0,1000);
+  }
 }
 export async function importFiles(cwd,files){
   if(await text(cwd,['rev-parse','--verify','HEAD'],{allowed:[0,128]}) || (await readdir(cwd)).some(name=>name!=='.git')){

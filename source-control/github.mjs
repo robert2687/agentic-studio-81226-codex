@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chmod, cp, lstat, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { branchName, difference, fileList, git, gitAction, githubRemote, importFiles, inspect, mergePreview, normalizeRepo, projectId, workspaceAsset, workspaceFile, writeWorkspaceFile } from './git.mjs';
+import { branchName, difference, fileList, git, gitAction, githubRemote, importFiles, initializeProject, inspect, mergePreview, normalizeRepo, projectId, workspaceAsset, workspaceFile, writeWorkspaceFile } from './git.mjs';
 
 const apiOrigin='https://api.github.com';
 const oauthOrigin='https://github.com';
@@ -323,8 +323,8 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
       const id=randomUUID(),temporary=await mkdtemp(join(root,'import-'));
       try{
         if(remote) await cloneInto(temporary,{repository:remote.fullName,token});
-        else await git(temporary,['init','-b','main']);
-        if(files&&(!remote||body.includeBuild!==false)) await importFiles(temporary,files);
+        else await initializeProject(temporary,files);
+        if(remote&&files&&body.includeBuild!==false) await importFiles(temporary,files);
         return await installProject(temporary,path(id),()=>save({id,name:name||remote?.name||'Generated build',run,account,remote,origin:remote?'cloned':'local',synchronizedAt:remote?now():null}));
       }finally{await rm(temporary,{recursive:true,force:true});}
     });
