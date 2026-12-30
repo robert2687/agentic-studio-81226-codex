@@ -21,7 +21,7 @@ let browser;
 try{
   const [line]=await once(server.stdout,'data',{signal:AbortSignal.timeout(20000)});
   const url=line.toString().match(/http:\/\/127\.0\.0\.1:\d+/)[0];
-  browser=await chromium.launch();
+  browser=await chromium.launch({executablePath:process.env.STUDIO_TEST_CHROMIUM||undefined});
   const page=await browser.newPage();
   const errors=[];
   page.on('pageerror',e=>errors.push(e.name+' '+e.message.slice(0,100)));
@@ -71,6 +71,21 @@ try{
     console.log('Live local model answered through editor UI');
   }
   const toolbar=page.locator('#application-toolbar');
+  await toolbar.locator('summary').click();
+  await toolbar.getByRole('button',{name:'Delete Project',exact:true}).click();
+  await page.getByRole('button',{name:'Close window',exact:true}).click();
+  await page.getByRole('dialog',{name:'Delete Project?'}).waitFor({state:'hidden'});
+  const filesPanel=page.locator('#application-files-panel');
+  await filesPanel.getByRole('button',{name:'Close Application Files'}).click();
+  await filesPanel.waitFor({state:'hidden'});
+  await page.locator('#panel-toggle').click();
+  const filesTab=page.getByRole('button',{name:'Toggle Application Files'});
+  await filesTab.click();
+  await filesPanel.getByRole('button',{name:'Float Application Files'}).click();
+  await filesPanel.getByRole('button',{name:'Close Application Files'}).click();
+  await filesTab.click();
+  assert.equal(await filesPanel.getAttribute('data-panel-mode'),'docked');
+  await page.locator('#panel-toggle').click();
   const press=label=>toolbar.getByRole('button',{name:label,exact:true}).click();
   const preview=page.frameLocator('#application-surface iframe');
   await preview.locator('[name=first]').fill('8');

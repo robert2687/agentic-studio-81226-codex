@@ -80,6 +80,20 @@ $('panel-toggle').onclick=event=>{
   event.currentTarget.setAttribute('aria-expanded',String(open));
   event.currentTarget.textContent=open?'Hide panels':'Panels';
 };
+// Respect each modal's existing cancellation guards, including in-progress clones.
+document.addEventListener('beforetoggle',event=>{
+  const dialog=event.target;
+  if(!(dialog instanceof HTMLDialogElement)||event.newState!=='open'||dialog.querySelector('#close,.window-close'))return;
+  const close=node('button','×','workspace-control window-close');
+  close.type='button';
+  close.setAttribute('aria-label','Close window');
+  close.title='Close window';
+  close.onclick=()=>{
+    if(dialog.requestClose)dialog.requestClose();
+    else if(dialog.dispatchEvent(new Event('cancel',{cancelable:true})))dialog.close();
+  };
+  dialog.prepend(close);
+},true);
 const navButtons=[...document.querySelectorAll('.nav')];
 for(const button of navButtons) button.setAttribute('aria-label',button.textContent.trim());
 initAppearance(storage);
@@ -120,7 +134,7 @@ function syncModelChoices(){
   const selected=route??requestedDefault;
   const field=$('model-route');
   field.replaceChildren(...Object.entries(config.routing).map(([id,model])=>{
-    const option=node('option',model.name);option.value=id;return option;
+    const option=node('option',model.name+(model.customSource?' · Custom code':''));option.value=id;return option;
   }));
   field.value=Object.hasOwn(config.routing,selected)?selected:'local';
   shell.status.model(field.selectedOptions[0]?.textContent);
@@ -751,6 +765,17 @@ async function projectRequest(path,method='GET',body){
   if(!response.ok)throw Error((await response.json()).error??'Project management could not complete the request.');
   return response.json();
 }
+function confirmProjectDeletion(project,refresh){
+  const id=project.id;
+  const message='Move “'+project.name+'” to Trash? You can restore the editable project from Projects → Trash. Original builds and GitHub repositories are preserved.';
+  projectDialog('Delete Project?',message,[],'Move to Trash',async()=>{
+    if(applicationEditor?.blocksDeletion(id))throw Error('Save your open edits and wait for active editor operations to finish first.');
+    await projectRequest('/api/projects/'+id,'DELETE',{confirm:true});
+    lifecycleChannel.postMessage(id);
+    applicationEditor?.projectTrashed(id);
+    await refresh();
+  });
+}
 let collectionFilter='all';
 async function loadEditableProjects(navigation,cached){
   const area=$('editable-projects');
@@ -833,16 +858,17 @@ async function loadEditableProjects(navigation,cached){
           await projectRequest('/api/projects/'+project.id+'/restore','POST',{});await refresh();
         }));
       }
+      row.append(info);
       if(mode!=='trash'){
-        const trash=add(project.remote?'Remove from Agentic Studio':'Delete Project',()=>{
-          const fields=[node('p','Project: '+project.name),node('p','Type: '+type),
-            node('p','Storage: git-projects/'+project.id),node('p','GitHub: '+(project.remote?.fullName??'No repository linked'))];
-          projectDialog('Delete Project?','This project will be moved to Trash. You can restore it before permanent deletion. Save or close any unsaved editor tabs before proceeding.',
-            fields,'Move to Trash',async()=>{await projectRequest('/api/projects/'+project.id,'DELETE',{confirm:true});lifecycleChannel.postMessage(project.id);await refresh();});
-        },'danger-text');
-        const icon=node('span'); icon.textContent=' 🗑';icon.setAttribute('aria-hidden','true');trash.prepend(icon);
+        add(project.remote?'Remove from Agentic Studio':'Delete Project',()=>confirmProjectDeletion(project,refresh),'danger-text');
+        const trash=node('button','Delete','subtle danger-text');
+        trash.type='button';
+        trash.title='Delete Project';
+        trash.setAttribute('aria-label','Delete Project '+project.name);
+        trash.onclick=()=>confirmProjectDeletion(project,refresh);
+        row.append(trash);
       }else add(project.origin==='linked'?'Delete Local Copy':project.remote?'Delete Local Clone':'Permanently Delete Project',()=>removePermanently([project]),'danger-text');
-      menu.append(actions);row.append(info,menu);rows.append(row);
+      menu.append(actions);row.append(menu);rows.append(row);
     }
     if(!shown.length)rows.append(node('p',mode==='trash'?'Trash is empty.':mode==='active'&&collectionFilter!=='all'?'No matching projects. Select All projects to see the full list.':'No '+mode+' projects.'));
     area.replaceChildren(node('h3','Editable projects'),controls,rows);
@@ -852,6 +878,10 @@ async function loadEditor(){
   const {mountApplicationEditor}=await import('./application-editor.js');
   return applicationEditor??=mountApplicationEditor({storage,activatePanel:name=>workspace.activate(name,{focus:false}),
   openProject:(type,id)=>navigate('edit/'+type+'/'+id),
+  deleteProject:project=>confirmProjectDeletion(project,()=>{
+    projectListMode='active';
+    navigate('history');
+  }),
   openSourceControl:id=>openSourceControl(id),openSettings:()=>navigate('settings/models'),
   openPullRequests:id=>navigate('settings/github/pulls/'+id),openImport:()=>navigate('settings/github/import'),
   modelChoices:()=>{

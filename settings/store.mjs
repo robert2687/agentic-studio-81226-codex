@@ -408,7 +408,7 @@ export function createSettings(filename,{notify=()=>{}}={}) {
   }
   function choices() {
     return Object.fromEntries([['agent',{name:'Agent-specific model routing',vision:true}],...all('model').filter(model=>activeModel(model.id)&&model.type!=='embeddings').map(model=>[
-      'model:'+model.id,{name:model.name,vision:model.capabilities.includes('images')}
+      'model:'+model.id,{name:model.name,vision:model.capabilities.includes('images'),customSource:activeModel(model.id).provider.type==='nvidia'}
     ])]);
   }
   function candidates(selection,agent) {

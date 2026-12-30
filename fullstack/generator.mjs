@@ -149,19 +149,26 @@ Set APP_PASSWORD before startup to require HTTP Basic login as studio. Keep the 
 }
 
 export async function buildFullStack(schema) {
-  const assets = ['client.js','style.css','server.mjs','data.mjs'];
-  const [script,styles,server,data]=await Promise.all(assets.map(name=>readFile(new URL(name,import.meta.url),'utf8')));
+  const assets = ['client.js','style.css'];
+  const [script,styles]=await Promise.all(assets.map(name=>readFile(new URL(name,import.meta.url),'utf8')));
   return {
     'index.html':page(schema),
     'style.css':styles,
     'app.js':script,
+    ...await buildBackend(schema),
+    'README.md':instructions(schema)
+  };
+}
+
+export async function buildBackend(schema) {
+  const [server,data]=await Promise.all(['server.mjs','data.mjs'].map(name=>readFile(new URL(name,import.meta.url),'utf8')));
+  return {
     'server.mjs':server,
     'data.mjs':data,
     'schema.json':JSON.stringify(schema,null,2)+'\n',
     'package.json':JSON.stringify({name:'studio-generated-app',version:'1.0.0',private:true,type:'module',engines:{node:'>=22.15.0'},scripts:{start:'node server.mjs',test:'node --test records.test.mjs'}},null,2)+'\n',
     '.gitignore':'*.sqlite*\nnode_modules/\n.env\n',
-    'records.test.mjs':await readFile(new URL('checks.txt',import.meta.url),'utf8'),
-    'README.md':instructions(schema)
+    'records.test.mjs':await readFile(new URL('checks.txt',import.meta.url),'utf8')
   };
 }
 

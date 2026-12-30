@@ -362,7 +362,16 @@ export function mountWorkspace({storage,onOpenSettings,onOpenProjects}){
     const collapse=control('−','Collapse '+definition.label,()=>toggleCollapse(name));
     const max=control('□','Maximize '+definition.label,()=>maximize(name));
     const float=control('↗','Float '+definition.label,()=>toggleFloat(name));
-    toolbar.append(collapse,max,float);
+    const close=control('×','Close '+definition.label,()=>{
+      // Closing returns the panel to its dock on reopen. Minimizing remembers its window.
+      const state=geometry[name];
+      state.mode='docked';
+      state.collapsed=false;
+      minimize(name);
+      if(!tab.getClientRects().length)get('panel-toggle').focus({preventScroll:true});
+    });
+    close.classList.add('panel-close');
+    toolbar.append(collapse,max,float,close);
     heading.append(toolbar);
     const handles=['east','south','corner'].map(edge=>handleFor(name,edge));
     node.append(...handles);

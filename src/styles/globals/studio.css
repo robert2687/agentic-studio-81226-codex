@@ -173,7 +173,7 @@ body:not(.show-panels)[data-interface=simple] #workspace-dock,
 body[data-interface=advanced] #panel-toggle,body[data-studio-view=home]:not(.workspace-nav-detached) #panel-toggle,
 body[data-interface=advanced] .stage-simple,
 body[data-interface=simple] :is(.stage-detail,.stage p,.studio-tools,.telemetry,.studio-topbar-end>a,.studio-profile,.intro .eyebrow),
-body[data-interface=simple]:not(.show-panels) [data-panel-mode=docked]>.workspace-panel-heading .workspace-controls,
+body[data-interface=simple]:not(.show-panels) [data-panel-mode=docked]>.workspace-panel-heading .workspace-controls>:not(.panel-close),
 body[data-interface=simple]:not(.show-panels) #workspace-terminal[data-panel-mode=docked],
 body[data-interface=simple]:not(.show-panels) .application-diagnostics[data-panel-mode=docked]:has([data-empty=true]),
 body[data-interface=simple] .delivery:has(#source:disabled){display:none}
@@ -258,3 +258,8 @@ body[data-interface=simple] .composer-footer{flex-wrap:wrap}
 .assistant-consent input[type=checkbox]{order:-1;flex:none;width:17px;height:17px;margin:2px 0;accent-color:var(--accent)}
 .assistant-context summary,.assistant-guidance{overflow-wrap:anywhere;white-space:normal}
 .assistant-guidance{color:var(--muted);line-height:1.5}
+
+.workspace-control.panel-close,.workspace-control.window-close{font-size:18px;line-height:1;cursor:pointer}
+.workspace-control:is(.panel-close,.window-close):hover{background:#882744;border-color:#c94c70;color:white}
+dialog>.window-close{position:sticky;top:0;float:right;justify-self:end;z-index:5;width:30px;height:30px;margin-inline-start:8px}
+#editable-projects .row>button.danger-text{flex:none;margin-inline-start:auto}

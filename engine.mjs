@@ -1,3 +1,4 @@
+import {customPlan,planningInstructions,writeCustom} from './custom-app.mjs';
 import {quizIntent,quizPlan,quizFiles} from './quiz.mjs';
 import { readFile } from 'node:fs/promises';
 import { Script } from 'node:vm';
@@ -233,7 +234,9 @@ function checkPrototype(files,spec) {
 }
 
 export async function execute(run,signal,settings,{lowResource=false}={}) {
-  const repairLimit=Math.min(modes[run.mode].retries,lowResource?2:Infinity);
+  const custom=run.route.startsWith('model:')&&routing(settings)[run.route]?.customSource;
+  let sourceContext='';
+  const repairLimit=custom?0:Math.min(modes[run.mode].retries,lowResource?2:Infinity);
   const fullStack=run.buildType==='full-stack';
   const advisory=async(role,context)=>{
     const allowed=settings?.agentProfile?.(role)?.tools??Object.keys(context);
@@ -259,11 +262,37 @@ export async function execute(run,signal,settings,{lowResource=false}={}) {
   const handlers={
     async orchestrate() {
       if(run.attachments.some(file=>acceptImage.test(file.type)) && !(run.route==='agent'||run.route.startsWith('model:')?settings?.vision(run.route):routing(settings)[run.route].vision)) throw Error('Screenshots require a configured vision-capable model route. Choose one in Settings or remove the screenshot.');
+      if(custom){event(run,'NVIDIA custom source generation selected. No template fallback.');return;}
       const budget=modes[run.mode];
       event(run,run.route==='local'?'Built-in generator selected. No model calls required.':'Model routing selected with a generation budget of up to '+budget.output*budget.retries+' tokens.');
     },
     async plan() {
       const context=[...run.attachments.filter(file=>file.type==='text/plain').map(file=>file.name+'\n'+file.data),await repositoryContext(run.repository,signal)].join('\n').slice(0,32000);
+      if(custom){
+        sourceContext=context;
+        const file=fullStack&&run.attachments.find(f=>f.name.toLowerCase()==='app-schema.json'&&f.type==='text/plain');
+        const schema=file?fullStackSchema(JSON.parse(file.data)):null;
+        let correction='';
+        for(let attempt=0;attempt<2;attempt++){
+          const result=await settings.invoke(run.route,'planning',{
+            system:planningInstructions(fullStack),prompt:JSON.stringify({brief:run.request,context,correction}),
+            images:run.attachments.filter(f=>acceptImage.test(f.type)),signal,releaseId:run.id
+          },text=>text,{maxRequests:1});
+          if(!result)throw Error('Selected NVIDIA model is unavailable for planning.');
+          run.tokens+=result.tokens;
+          try{
+            run.spec=customPlan(JSON.parse(result.value.trim().replace(/^```(?:json)?\s*|\s*```$/gi,'')),fullStack,schema);
+            break;
+          }catch(error){
+            correction=error instanceof SyntaxError?'Output only valid JSON.':error.message;
+            if(attempt)throw Error('Custom plan failed validation: '+correction);
+            event(run,'Requesting a corrected NVIDIA plan. '+correction);
+          }
+        }
+        run.title=run.spec.title;
+        event(run,'NVIDIA planned '+run.spec.workflows.length+' custom workflows.');
+        return;
+      }
       const research=await advisory('research',{brief:run.request,repository:context});
       const design=await advisory('design',{brief:run.request,repository:[research,context].join('\n')});
       const permissions=run.route==='agent'?settings?.agentProfile?.('planning')?.tools:null;
@@ -275,6 +304,10 @@ export async function execute(run,signal,settings,{lowResource=false}={}) {
       event(run,plan.kind==='quiz'?'Planned a playable quiz with '+plan.count+' questions.':fullStack?'Planned '+plan.resources.length+' data collection(s) for '+plan.title+'.':'Planned '+run.title+' as a '+run.spec.kind+' prototype.');
     },
     async implement() {
+      if(custom){
+        run.files=await writeCustom(run,settings,signal,sourceContext,message=>event(run,message));
+        return;
+      }
       if(!run.files) await advisory('coding',{plan:JSON.stringify(run.spec)});
       if(fullStack&&run.spec.kind==='landing'){
         run.files=await buildFullStack(run.spec);
@@ -317,13 +350,13 @@ gallery().catch(console.warn);`;
         await checkFullStackRecords(run.spec);
         event(run,'SQLite and the records API passed create, read, update, and delete checks for each collection.');
       }else{
-        checkPrototype(run.files,run.spec);
+        if(!custom)checkPrototype(run.files,run.spec);
         event(run,'Prototype structure and static security checks passed. Browser visual QA remains manual.');
       }
     },
     optimize() {
       const size=Object.values(run.files).reduce((total,content)=>total+Buffer.byteLength(content),0);
-      const budget=fullStack?64000:24000;
+      const budget=custom?256000:fullStack?64000:24000;
       if(size>budget) throw Error('Project exceeded the '+budget/1000+' KB asset budget.');
       event(run,'Application assets total '+size.toLocaleString('en')+' bytes. No external runtime dependencies.');
     },
@@ -333,7 +366,7 @@ gallery().catch(console.warn);`;
         event(run,'Interactive preview and runnable Node.js and SQLite project ZIP are ready.');
         return;
       }
-      run.files['README.md']='# '+run.spec.title+'\n\n'+run.spec.summary+'\n\nServe or publish the static files as a GitHub Pages site, or use any static host. Open index.html in your browser to use the app locally.\n\nBuild checks: required assets, script syntax, app structure and static content security policy. Browser visual review is manual.\n'+(run.spec.kind==='tracker'?'Tracker data is stored in the browser for the exported app.\n':'');
+      if(!custom)run.files['README.md']='# '+run.spec.title+'\n\n'+run.spec.summary+'\n\nServe or publish the static files as a GitHub Pages site, or use any static host. Open index.html in your browser to use the app locally.\n\nBuild checks: required assets, script syntax, app structure and static content security policy. Browser visual review is manual.\n'+(run.spec.kind==='tracker'?'Tracker data is stored in the browser for the exported app.\n':'');
       event(run,'Static preview, source files, and ZIP export are ready.');
     }
   };

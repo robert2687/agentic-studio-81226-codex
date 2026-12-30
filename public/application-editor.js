@@ -37,7 +37,7 @@ async function request(path,method='GET',body,signal){
   return data;
 }
 
-export function mountApplicationEditor({storage,activatePanel,openProject,openSourceControl,openSettings,openPullRequests,openImport,modelChoices}){
+export function mountApplicationEditor({storage,activatePanel,openProject,openSourceControl,openSettings,openPullRequests,openImport,deleteProject,modelChoices}){
   const area=Object.fromEntries(['title','meta','toolbar','status','files','surface','inspector','inspector-title','diagnostics'].map(key=>[key,document.getElementById('application-'+key)]));
   const documents=new Map();
   let active='',openTabs=[],project,mode='code',selection='',viewport='desktop',entry='',sequence=0;
@@ -192,6 +192,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
       button('Testing & Debugging',()=>{location.hash='quality/'+project.project.id;}),
       button('Technical Studio',()=>{location.hash='technical/'+project.project.id;}),
       ...(project.project.remote?[button('Pull Requests',()=>openPullRequests(project.project.id))]:[]));
+    actions.append(button('Delete Project',()=>deleteProject(project.project),'subtle danger-text'));
     const download=button('Export',c=>handle(c,async()=>{
       if(dirty())throw Error('Save your changes before exporting.');
       const response=await fetch('/api/editor/'+path('export'));
@@ -1115,5 +1116,5 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
     project=null;
     return true;
   }
-  return {open,pausePreview,captureProfile,restoreProfile,projectTrashed};
+  return {open,pausePreview,captureProfile,restoreProfile,projectTrashed,blocksDeletion:id=>project?.project.id===id&&(busy||dirty())};
 }
