@@ -203,6 +203,12 @@ function screen(){
   if(!config) return;
   stageRows();
   const running=run?.status==='running';
+  const progress=$('brief-progress');
+  const failed=['failed','interrupted'].includes(run?.status);
+  const message=running||failed?(run.events?.at(-1)?.text||statusText[run.status]):'';
+  if(progress.textContent!==message)progress.textContent=message;
+  progress.hidden=!message;
+  progress.classList.toggle('error',failed);
   $('start').hidden=running;
   $('cancel').hidden=!running;
   $('run-status').textContent=statusText[run?.status] ?? 'Ready';

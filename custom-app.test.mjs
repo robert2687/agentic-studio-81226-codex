@@ -73,3 +73,21 @@ test('generated storage adapter normalizes camelCase inputs to schema fields',as
   assert.equal(row.values['paint-color'],'red');
   assert.equal(row.paintColor,'red');
 });
+
+test('model plans normalize common names before strict validation',async()=>{
+  const {customPlan}=await import('./custom-app.mjs');
+  const build=fields=>customPlan({...plan,resources:[{name:'Work Items',fields}]},true);
+  const [resource]=build([{id:'projectURL'},{name:'created_at'}]).resources;
+  assert.equal(resource.id,'work-items');
+  assert.deepEqual(resource.fields.map(f=>f.id),['project-url','created-at']);
+  assert.throws(()=>build([{id:'myField'},{id:'my_field'}]),/unique/);
+  assert.throws(()=>build([{id:'../bad'}]),/valid ID/);
+});
+
+test('moves simple inline styles to CSS without accepting external styles',async()=>{
+  const styled=value=>assembleCustom(plan,source.replace('<button','<button style="'+value+'"'));
+  const files=await styled('color: red; width: 50%');
+  assert.doesNotMatch(files['index.html'],/ style=/);
+  assert.match(files['style.css'],/color: red; width: 50%/);
+  await assert.rejects(styled('background:url(remote)'));
+});

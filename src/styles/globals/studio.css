@@ -266,7 +266,8 @@ dialog>.window-close{position:sticky;top:0;float:right;justify-self:end;z-index:
 
 /* Keep the saved split for real documents. An empty preview belongs below the brief. */
 #ide-grid:has(.ide-side > #workspace-assistant:not([hidden])):not(:has(
-  .ide-main > .panel:not([hidden],#workspace-preview),
+  .ide-main > .panel:not([hidden],#workspace-preview,#workspace-code),
+  .ide-main > #workspace-code:not([hidden]) #editor-body > :not(.workspace-empty),
   .ide-main > #workspace-preview:not([hidden]) iframe
 )){
   grid-template-columns:minmax(0,1fr);

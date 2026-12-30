@@ -81,6 +81,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
     }
   }
   async function open(type,id,file){
+    activatePanel("application-surface");
     const generation=++sequence;
     const same=project&&(type==='project'&&project.project.id===id||type==='run'&&project.project.run===id);
     if(same){
@@ -163,6 +164,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
     remember();toolbar();fileExplorer();render();diagnostics();
   }
   function switchMode(next){
+    activatePanel("application-surface");
     mode=next;
     remember();toolbar();render();
   }
