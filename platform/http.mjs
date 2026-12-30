@@ -44,7 +44,12 @@ export function requireRemoteSession(request,path,authorized){
 export function localRequestProblem(request,hostedDomain=null){
   const host=request.headers.host??'';
   if(hostedDomain&&host===hostedDomain){
-    if(request.headers['x-forwarded-proto']!=='https'||!request.headers['cf-access-jwt-assertion'])
+    // Prisma terminates TLS directly. Only the exact configured deployment
+    // may use Studio password authentication without Cloudflare Access.
+    const prisma=/^[a-z0-9-]+\.[a-z0-9-]+\.prisma\.build$/.test(hostedDomain);
+    if(request.headers['x-forwarded-proto']!=='https')
+      return new HttpProblem(403,'access_required','Use the configured Studio HTTPS endpoint.');
+    if(!prisma&&!request.headers['cf-access-jwt-assertion'])
       return new HttpProblem(403,'access_required','Use the protected Cloudflare HTTPS endpoint.');
     if(request.method!=='GET'&&(request.headers.origin!=='https://'+host||request.headers['sec-fetch-site']==='cross-site'))
       return new HttpProblem(403,'cross_origin_mutation','Use the configured Studio origin.');

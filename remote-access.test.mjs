@@ -33,3 +33,17 @@ test('workspace access depends on the socket peer and an authenticated session',
   assert.equal(localRequestProblem(tunnel,tunnel.headers.host),undefined);
   assert.throws(()=>requireRemoteSession(tunnel,'/api/config',()=>false),{status:401});
 });
+
+test('Prisma login requires the configured HTTPS host and same-origin writes',()=>{
+  const domain='studio.fra.prisma.build';
+  const headers={host:domain,origin:'https://'+domain,'x-forwarded-proto':'https'};
+  const check=changes=>localRequestProblem({method:'POST',headers:{...headers,...changes}},domain);
+  assert.equal(check({}),undefined);
+  assert.equal(check({host:'other.fra.prisma.build'}).status,403);
+  assert.equal(check({'x-forwarded-proto':'http'}).status,403);
+  assert.equal(check({origin:'https://other.fra.prisma.build'}).status,403);
+  const req={method:'GET',headers,socket:{remoteAddress:'127.0.0.1'}};
+  assert.equal(localRequestProblem(req,domain),undefined);
+  assert.equal(req.studioHttps,true);
+  assert.throws(()=>requireRemoteSession(req,'/api/config',()=>false));
+});
