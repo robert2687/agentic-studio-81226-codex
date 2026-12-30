@@ -280,3 +280,10 @@ dialog>.window-close{position:sticky;top:0;float:right;justify-self:end;z-index:
 .model-links{font-size:.82rem;color:var(--muted);margin-top:8px}
 .model-links a{color:var(--accent)}
 #model-route{width:min(360px,100%);min-width:0}
+.assistant-workbench{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;max-width:920px;margin:auto;padding:6px}
+.assistant-workbench textarea{min-height:110px;resize:vertical}
+.assistant-context .assistant-selectors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:10px}
+.assistant-workbench .application-file-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:6px;margin-block:8px}
+.assistant-context .application-file-list .config-field{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+.assistant-context .application-file-list input[type=checkbox]{order:-1;flex:none}
+.application-modes{flex-wrap:wrap}

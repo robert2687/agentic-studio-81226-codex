@@ -404,7 +404,24 @@ export function mountSettings(root,onChanged,workspace,integration={}){
     query.oninput=()=>{search=query.value;draw();};
     selector.onchange=()=>{filter=selector.value;draw();};
     draw();
-    return [row(button('+ Add Custom Model',()=>modelDialog(),'primary')),card('Registered models','Use the exact model identifier supplied by your provider.',fieldGrid(label('Search models',query),label('Model filter',selector)),found,rows)];
+    const presets=[];
+    for(const provider of state.providers.filter(item=>item.enabled&&item.type==='gemini')){
+      const normalize=id=>id.replace(/^models\//,'');
+      const available=new Set((provider.discovered??[]).map(normalize));
+      const registered=new Set(state.models.filter(m=>m.provider===provider.id).map(m=>normalize(m.identifier)));
+      for(const [identifier,name] of [
+        ['gemini-2.5-flash','Gemini 2.5 Flash'],['gemini-2.5-pro','Gemini 2.5 Pro'],
+        ['gemini-3.1-pro-preview','Gemini 3.1 Pro (Preview)'],['gemini-3.5-flash','Gemini 3.5 Flash'],
+        ['gemini-3.1-flash-lite','Gemini 3.1 Flash Lite']
+      ]){
+        if(!available.has(identifier)||registered.has(identifier))continue;
+        presets.push(button('+ '+name+' · '+provider.name,()=>modelDialog({
+          name,identifier,provider:provider.id,type:'multimodal',capabilities:['json','images'],
+          context:32768,max:16384,parameters:{timeout:180000,max_tokens:16384}
+        },provider.id)));
+      }
+    }
+    return [row(button('+ Add Custom Model',()=>modelDialog(),'primary'),...presets),card('Registered models','Use the exact model identifier supplied by your provider.',fieldGrid(label('Search models',query),label('Model filter',selector)),found,rows)];
   }
 
   function routing(){

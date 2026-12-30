@@ -900,11 +900,13 @@ async function loadEditor(){
   openSourceControl:id=>openSourceControl(id),openSettings:()=>navigate('settings/models'),
   openPullRequests:id=>navigate('settings/github/pulls/'+id),openImport:()=>navigate('settings/github/import'),
   modelChoices:()=>{
-    const preferred='model:'+config?.defaultRoute;
-    return Object.entries(config?.routing??{})
+    const preferred=$('model-route').value;
+    const auto=config?.routing.auto?.target;
+    const available=Object.entries(config?.routing??{})
       .filter(([id])=>id.startsWith('model:'))
-      .sort(([a],[b])=>Number(b===preferred)-Number(a===preferred))
-      .map(([id,item])=>[id,item.name]);
+      .map(([id,item])=>[id,modelLabel(item)]);
+    if(auto)available.unshift(['auto','Auto · '+modelLabel(config.routing[auto]),auto]);
+    return available.sort(([a],[b])=>Number(b===preferred)-Number(a===preferred));
   }
 });
 }

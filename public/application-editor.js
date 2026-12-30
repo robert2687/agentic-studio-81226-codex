@@ -2,7 +2,7 @@ import { element as make,actionButton as button,downloadText } from '/src/compon
 import { enhanceEditor } from './appearance.js';
 import { renderDiff } from './github.js';
 
-const modes={preview:'Preview',code:'Code',visual:'Visual',ai:'AI Assistant'};
+const modes={preview:'Preview',code:'Code',visual:'Visual',ai:'Edit with AI'};
 const properties={'color':'Text color','background-color':'Background','padding':'Padding','margin':'Margin','gap':'Gap','width':'Width','height':'Height','font-family':'Font family','font-size':'Font size','font-weight':'Font weight','border-radius':'Corner radius'};
 function field(name,input){
   const element=make('label',undefined,'config-field');
@@ -54,7 +54,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
     area.status.classList.toggle('error',error);
   };
   function remember(){
-    if(project)storage.write('agentic-editor-'+project.project.id,JSON.stringify({active,openTabs,mode,selection,viewport,entry,assistantOpen}));
+    if(project)storage.write('agentic-editor-'+project.project.id,JSON.stringify({aiModel,active,openTabs,mode,selection,viewport,entry,assistantOpen}));
   }
   function stored(id){
     try{return JSON.parse(storage.read('agentic-editor-'+id)??'{}')??{};}catch{return {};}
@@ -107,6 +107,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
       if(generation!==sequence)return;
       project=info;
       const previous=stored(info.project.id);
+      aiModel=previous.aiModel||'';
       assistantOpen=previous.assistantOpen!==false;
       mode=Object.hasOwn(modes,previous.mode)&&previous.mode!=='ai'?previous.mode:info.entry?'preview':'code';
       viewport=['desktop','tablet','mobile'].includes(previous.viewport)?previous.viewport:'desktop';
@@ -119,6 +120,8 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
       area.title.textContent=info.project.name;
       area.meta.textContent='Edit with AI · '+(info.project.remote?.fullName??'Local working copy');
       status();
+      if(info.files.includes('package.json'))await loadFile('package.json').catch(()=>null);
+      if(generation!==sequence)return;
       if(active)await selectFile(active);
       else{toolbar();fileExplorer();render();diagnostics();}
     }catch(error){
@@ -158,6 +161,8 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
     openTabs=openTabs.filter(name=>project.files.includes(name));
     if(!project.files.includes(active))active=project.entry||project.files[0]||'';
     if(!project.files.includes(entry))entry=project.entry;
+    if(project.files.includes('package.json'))await loadFile('package.json').catch(()=>null);
+    if(project?.project.id!==original)return;
     if(active)await loadFile(active);
     if(active&&!openTabs.includes(active))openTabs.push(active);
     refreshToken++;
@@ -172,7 +177,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
     const nav=make('nav',undefined,'application-modes');
     nav.setAttribute('aria-label','Editor modes');
     for(const [key,name] of Object.entries(modes)){
-      if(key==='ai'||key==='visual')continue;
+      if(key==='visual')continue;
       const control=button(name,()=>switchMode(key));
       control.setAttribute('aria-pressed',String(mode===key));
       nav.append(control);
@@ -290,8 +295,15 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
     area['inspector-title'].textContent=mode==='ai'?'AI Assistant':mode==='visual'?'Properties':'Inspector';
     area.inspector.replaceChildren();
     area.files.querySelector('.assistant-context')?.remove();
+    if(mode==='ai'){
+      const panel=make('div',undefined,'assistant-context assistant-workbench');
+      area.surface.replaceChildren(panel);
+      renderAI(panel);
+      area.inspector.append(make('p','Review the proposed diff before applying changes.'));
+      return;
+    }
     const assistant=make('details',undefined,'assistant-context');
-    assistant.open=assistantOpen||mode==='ai';
+    assistant.open=assistantOpen;
     assistant.ontoggle=()=>{if(assistant.isConnected){assistantOpen=assistant.open;remember();}};
     assistant.append(make('summary','Edit with AI'));
     area.files.prepend(assistant);
@@ -301,10 +313,6 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
     assistant.addEventListener('toggle',fillAssistant);
     fillAssistant();
     if(mode==='preview'){renderPreview();return;}
-    if(mode==='ai'){
-      area.inspector.append(make('p','Review the changes before applying them.'));
-      return;
-    }
     if(mode==='visual'){activatePanel('application-inspector');renderVisual();return;}
     renderCode();
     const find=make('details',undefined,'editor-search');
@@ -396,6 +404,12 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
     return frame;
   }
   const builtPreviews=new Map();
+  function sourceOnlyPackage(){
+    try{
+      const config=JSON.parse(documents.get('package.json')?.saved);
+      return project.files.includes('index.html')&&!config.scripts?.build&&!config.devDependencies?.vite&&!config.dependencies?.vite;
+    }catch{return false;}
+  }
   function renderPreview(target=area.surface,sourceOnly=false){
     const html=project.files.filter(name=>/\.html$/i.test(name));
     const packages=project.files.filter(name=>/(^|\/)package\.json$/.test(name));
@@ -414,7 +428,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
     const root=picker.value.replace(/[^/]+$/,'');
     const manifest=root+'package.json';
     const packageOnly=picker.value===manifest;
-    const npmApp=packageOnly||picker.value===root+'index.html'&&packages.includes(manifest);
+    const npmApp=packageOnly||picker.value===root+'index.html'&&packages.includes(manifest)&&(root!==''||!sourceOnlyPackage());
     const needsBuild=packageOnly||npmApp&&!sourceOnly&&project.files.some(name=>name.startsWith(root)&&/^(vite\.config\.|(?:src\/)?(?:main|index)\.(?:tsx?|jsx)$)/.test(name.slice(root.length)));
     const id=project.project.id;
     const built=!sourceOnly&&builtPreviews.get(id);
@@ -548,7 +562,8 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
     const model=options(configured.length?[...configured,['agent','Agent routing']]:[['','No model configured']],selected);
     model.disabled=!configured.length;
     if(!configured.length)host.append(make('p','Add a generation model in Settings, then return to this project. Project tools remain available.'),button('Configure AI model',openSettings));
-    model.onchange=()=>{aiModel=model.value;approved.checked=false;};
+    model.onchange=()=>{aiModel=model.value;approved.checked=false;remember();};
+    const selectedModel=()=>model.value==='auto'?configured.find(([key])=>key==='auto')?.[2]:model.value;
     const instruction=make('textarea');instruction.value=aiInstruction;instruction.rows=4;
     instruction.placeholder='Ask about this project or describe a change';
 
@@ -824,13 +839,16 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
         throw error;
       }finally{
         task=null;modePicker.disabled=false;
-        if(here()){monitor();await reload();}
+        if(here()){
+          if(host.isConnected){monitor();await reload();}
+          else render();
+        }
       }
     });
     const submit=control=>run(control,'Waiting for '+modePicker.selectedOptions[0].textContent,async work=>{
       if(!ready())throw Error(hint.textContent);
       if(proposal?.proposal&&intent!=='ask')throw Error('Apply or reject the pending proposal first.');
-      const body={includeDiff:shareDiff.checked,create:intent==='ask'?'':create.value.trim(),documents:[...documentsToSend.values()],model:model.value,instruction:instruction.value,paths:[...aiPaths],active,
+      const body={includeDiff:shareDiff.checked,create:intent==='ask'?'':create.value.trim(),documents:[...documentsToSend.values()],model:selectedModel(),instruction:instruction.value,paths:[...aiPaths],active,
         component:mode==='visual'?selection:undefined,start:editorText?.selectionStart,end:editorText?.selectionEnd,
         diagnostics:[testEvidence,...runtime,...issues.map(i=>i.path+': '+i.message)].join('\n').slice(0,3500)};
       approved.checked=false;
@@ -875,6 +893,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
       });
     });
     build.dataset.copilotBuild='';
+    build.hidden=sourceOnlyPackage()&&!project.files.some(name=>name.endsWith('/package.json'));
     const previewAction=action=>handle(null,async()=>{
       const result=await tool('preview.'+action);
       if(action==='stop'){builtPreviews.delete(id);pausePreview();status('Preview stopped.');}
@@ -897,7 +916,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
       instruction.value=aiInstruction='Analyze the latest build, test and runtime errors. Cite evidence and affected files. Propose a minimal fix and explain how to verify it.';
       approved.checked=false;ready();instruction.focus();
     });
-    const submitMessage=button('Edit with AI',submit,'primary');
+    const submitMessage=button('Propose changes',submit,'primary');
     const hint=make('small',undefined,'assistant-guidance');
     hint.role='status';
     const consent=field('Share the selected saved files, project paths, Git status, recent chat and diagnostics with this model for one request',approved);
@@ -925,7 +944,10 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
     approved.disabled=!configured.length;
     const tools=make('details');
     tools.append(make('summary','Build, test and project tools'),contextTools,delegates,backups);
-    host.append(connection,expand,history,thread,live,activity,stop,field('Mode',modePicker),field('Model',model),
+    const selectors=row(field('Mode',modePicker),field('Model',model));
+    selectors.classList.add('assistant-selectors');
+    if(mode==='ai')picker.open=true;
+    host.append(row(connection,...(mode==='ai'?[]:[expand]),button('Manage models',openSettings)),selectors,history,thread,live,activity,stop,
       field('Message',instruction),picker,consent,hint,
       row(submitMessage,diagnose,docs,button('Clear chat',c=>handle(c,async()=>{
         if(window.confirm('Clear saved conversation and assistant build messages for this project?')){
@@ -942,7 +964,7 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
         })),button('Git changes',()=>openSourceControl(id))));
     const processControls=[build,tests,...[...host.querySelectorAll('button')].filter(el=>['Preview','Restart preview','Stop preview'].includes(el.textContent))];
     const permissions=()=>{
-      submitMessage.textContent=intent==='ask'?'Ask':intent==='agent'?'Plan changes':'Edit with AI';
+      submitMessage.textContent=intent==='ask'?'Ask':intent==='agent'?'Plan changes':'Propose changes';
       for(const control of processControls){control.disabled=intent!=='agent';control.title=intent!=='agent'?'Choose Agent mode to run processes':'';}
     };
     modePicker.onchange=()=>{intent=modePicker.value;approved.checked=false;permissions();};
@@ -952,10 +974,9 @@ export function mountApplicationEditor({storage,activatePanel,openProject,openSo
       if(proposal?.changes.length)host.append(button('Review proposal',()=>switchMode('ai')));
       return;
     }
-    area.surface.replaceChildren(make('h3','AI review'),make('p','Model responses are suggestions. Check editor, build and test results for verification.'));
     if(proposal?.changes.length){
       const pending=proposal;
-      area.surface.append(make('h3','Proposed changes from '+pending.model),make('p',pending.analysis),diffs(pending.changes),
+      area.surface.prepend(make('h3','Proposed changes from '+pending.model),make('p',pending.analysis),diffs(pending.changes),
         row(button('Apply approved changes',control=>handle(control,async()=>{
           if(dirty())throw Error('Save or discard unsaved edits before applying.');
           if(pending.changes.some(change=>!change.patch.startsWith('diff --git ')))throw Error('Cannot apply a diff too large to inspect. Request smaller edits.');
