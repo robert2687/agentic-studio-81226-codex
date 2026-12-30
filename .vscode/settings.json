@@ -10,5 +10,6 @@
     "geminicodeassist.codeGenerationPaneViewEnabled": true,
     "geminicodeassist.agentYoloMode": true,
     "geminicodeassist.agentDebugMode": true,
-    "gemini-cli.debug.logging.enabled": true
+    "gemini-cli.debug.logging.enabled": true,
+    "python.terminal.useEnvFile": true
 }
