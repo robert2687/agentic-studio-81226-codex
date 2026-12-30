@@ -806,6 +806,7 @@ export function mountSettings(root,onChanged,workspace,integration={}){
     try{await refresh();}
     catch(error){
       if(error.status===401){
+        if(integration.requiresLogin)return signIn('');
         try{await authenticate();}
         catch(denied){if(denied.status===401) signIn('');else screen.replaceChildren(card('Settings unavailable',denied.message,button('Retry',load)));}
       }else screen.replaceChildren(card('Settings unavailable',error.message,button('Retry',load)));

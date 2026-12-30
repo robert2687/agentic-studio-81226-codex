@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { randomUUID } from 'node:crypto';
 
 export class HttpProblem extends Error {
@@ -23,6 +24,21 @@ export function problem(error){
 
 export function requireSession(request,authorized,message){
   if(!authorized(request))throw new HttpProblem(401,'session_required',message);
+}
+
+// Node supplies the peer address independently of Host and forwarding headers.
+export function isLoopback(address){
+  return address==='::1'||(typeof address==='string'&&isIP(address)!==0&&/^(?:::ffff:)?127\./.test(address));
+}
+
+export function requireRemoteSession(request,path,authorized){
+  if(!request.studioHttps&&isLoopback(request.socket?.remoteAddress))return;
+  if(!process.env.STUDIO_SETTINGS_PASSWORD?.trim())
+    throw new HttpProblem(403,'remote_disabled','Remote access requires a Studio password.');
+  if(request.method==='POST'&&path==='/api/settings/session')return;
+  // Serve the login UI without exposing configuration or workspace data.
+  if(request.method==='GET'&&!path.startsWith('/api/'))return;
+  requireSession(request,authorized,'Sign in to access Studio.');
 }
 
 export function localRequestProblem(request,hostedDomain=null){

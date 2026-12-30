@@ -9,9 +9,9 @@ async function api(path,body,status=200){
   return res.headers.get('content-type').includes('json')?res.json():res.text();
 }
 assert.match(await api('/'),/Build an app/);
-assert.ok((await api('/api/ready')).ready);
 await api('/api/runs',undefined,401);
 await api('/api/settings/session',{password:process.env.STUDIO_SETTINGS_PASSWORD});
+assert.ok((await api('/api/ready')).ready);
 if(process.argv[2]==='reopen'){
   const list=await api('/api/editor/projects');
   assert.equal(list.length,1);

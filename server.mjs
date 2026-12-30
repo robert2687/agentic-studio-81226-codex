@@ -16,7 +16,7 @@ import { renderPreview, updateTrackerStorage } from './prototype.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve, sep } from 'node:path';
 import { auditMutations, sqliteAuditSink } from './platform/audit.mjs';
-import { beginRequest, HttpProblem, localRequestProblem, readJsonObject, requireSession, send, sendProblem, problem } from './platform/http.mjs';
+import { beginRequest, HttpProblem, localRequestProblem, isLoopback, requireRemoteSession, readJsonObject, requireSession, send, sendProblem, problem } from './platform/http.mjs';
 import { releaseWorkflows } from './platform/workflows.mjs';
 import { createSettings } from './settings/store.mjs';
 import { settingsRoutes } from './settings/routes.mjs';
@@ -215,6 +215,7 @@ const server=http.createServer(async(req,res)=>{
   try {
     const url=new URL(req.url,'http://localhost');
     const path=url.pathname;
+    requireRemoteSession(req,path,settingsApi.authorized);
     let auditAction='';
     auditMutations(req,res,{requestId,pathname:path,append:audit},()=>auditAction);
     const project=/^\/api\/(?:editor|github|quality|technical)\/projects\/([a-f0-9-]{36})(?:\/|$)/.exec(path)?.[1];
@@ -328,7 +329,9 @@ const server=http.createServer(async(req,res)=>{
   }
 });
 const containerMode=process.env.STUDIO_CONTAINER==='1';
-if(containerMode&&!process.env.STUDIO_SETTINGS_PASSWORD)throw Error('Set a Studio password before starting the API container.');
+const bind=process.env.STUDIO_BIND??(containerMode?'0.0.0.0':'127.0.0.1');
+if((containerMode||!isLoopback(bind))&&!process.env.STUDIO_SETTINGS_PASSWORD?.trim())
+  throw Error('Set STUDIO_SETTINGS_PASSWORD before listening outside loopback.');
 for(const event of ['SIGINT','SIGTERM'])process.once(event,()=>{
   server.close();
   sourceControl.editor.assistant.jobs.shutdown();
@@ -336,4 +339,4 @@ for(const event of ['SIGINT','SIGTERM'])process.once(event,()=>{
   for(const controller of active.values())controller.abort();
   quality.close();
 });
-server.listen(port,process.env.STUDIO_BIND??(containerMode?'0.0.0.0':'127.0.0.1'),()=>console.log('Agentic Studio running at http://127.0.0.1:'+server.address().port));
+server.listen(port,bind,()=>console.log('Agentic Studio running at http://127.0.0.1:'+server.address().port));

@@ -487,7 +487,7 @@ async function view(name,id,initial){
       config=await get('config');
       if(!savedDraft&&config.general){$('mode').value=config.general.mode;$('build-type').value=config.general.buildType;}
       syncModelChoices();
-    },workspace,{openSetup:()=>setupWizard.open(),profilesPanel:()=>workspaceProfilesPanel(profiles),notificationPreferencesPanel,section:github?'integrations':modelRegistry?'models':section,notice,githubView,getRun:()=>run,openHome:()=>navigate('studio'),openProject:id=>openSourceControl(id),editProject:id=>navigate('edit/project/'+id)});
+    },workspace,{requiresLogin:config.requiresLogin,openSetup:()=>setupWizard.open(),profilesPanel:()=>workspaceProfilesPanel(profiles),notificationPreferencesPanel,section:github?'integrations':modelRegistry?'models':section,notice,githubView,getRun:()=>run,openHome:()=>navigate('studio'),openProject:id=>openSourceControl(id),editProject:id=>navigate('edit/project/'+id)});
     else if(github) settingsPanel.open('integrations',notice,githubView);
     else if(modelRegistry) settingsPanel.open('models');
     else if(section) settingsPanel.open(section);
@@ -936,8 +936,17 @@ $('release').onclick=()=>{
   area.append(link);
 };
 $('start').disabled=true;
-try{
-  config=await get('config');
+async function initializeStudio(){
+  try{
+    config=await get('config');
+  }catch(error){
+    if(error.status!==401)throw error;
+    config={requiresLogin:true,routing:{},stages:[],prompts:[]};
+    // Resume the original URL after sign-in.
+    document.addEventListener('studio:session',()=>location.reload(),{once:true});
+    await view('settings');
+    return;
+  }
   if(config.startLocalSession)await api('settings/session',{}).catch(()=>{});
   if(!savedDraft){$('build-type').value=config.general?.buildType??'full-stack';$('mode').value=config.general?.mode??'professional';}
   syncModelChoices();
@@ -950,7 +959,8 @@ try{
   profiles.initialize().catch(()=>{});
   notificationCenter.connect();
   if(workspace.isOpen('source-control')) openSourceControl(undefined,false);
-}catch(error){
+}
+try{await initializeStudio();}catch(error){
   $('connection').textContent='Runtime unreachable';
   shell.status.runtime(false);
   if(!$('home').hidden)$('dashboard-root').textContent=error.message;

@@ -7,7 +7,7 @@
     "node": ">=22.15.0"
   },
   "scripts": {
-    "start": "NODE_ENV=production STUDIO_DATA_DIR=/tmp/agentic-studio-data STUDIO_BIND=0.0.0.0 node server.mjs",
+    "start": "node scripts/start.mjs",
     "test": "node --test",
     "check": "npm test && node scripts/check-foundation.mjs && node scripts/check-command.mjs",
     "start:cloudflare": "node --env-file=.env server.mjs",
