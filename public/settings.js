@@ -529,7 +529,11 @@ export function mountSettings(root,onChanged,workspace,integration={}){
     async function loadManager(method='GET',value){
       try{
         const {local,config,catalog,roles,last,active,agents,history,discovered}=await request('/mcp',method,value);
-        if(!local)return body.replaceChildren(card('Docker MCP Gateway','MCP tools require a local, loopback-only Studio instance.'));
+        function info(title,detail){
+          const item=node('div',undefined,'config-field');
+          item.append(node('strong',title),node('small',detail));
+          return item;
+        }
         const enabled=check(config.enabled),timeout=input(config.timeout,'number'),limit=input(config.limit,'number');
         Object.assign(timeout,{min:5,max:120,step:1,required:true});
         Object.assign(limit,{min:1,max:3,step:1,required:true});
@@ -537,6 +541,11 @@ export function mountSettings(root,onChanged,workspace,integration={}){
         const blocked=node('details');
         blocked.append(node('summary','Restricted servers · '+Object.values(catalog).filter(items=>!items.length).length));
         for(const [id,names] of Object.entries(catalog)){
+          if(!local){
+            if(names.length)serverFields.push(info(id,names.join(', ')));
+            else blocked.append(info(id,'Blocked by isolation policy'));
+            continue;
+          }
           const control=check(config.servers.includes(id));
           control.disabled=!names.length;
           if(names.length)serverFields.push(label(id,control,names.join(', ')));
@@ -544,6 +553,12 @@ export function mountSettings(root,onChanged,workspace,integration={}){
           servers.push([id,control]);
         }
         for(const agent of agents){
+          const eligibility=agent.access==='disabled'?'Agent disabled':agent.access==='eligible'?'Eligible':'MCP tool disabled';
+          if(!local){
+            const allowed=roles[agent.routeRole]??[];
+            agentFields.push(info(agent.name,agent.routeRole+' · '+(allowed.length?eligibility+' · '+allowed.join(', '):'No eligible servers')));
+            continue;
+          }
           const fields=[];
           for(const server of roles[agent.routeRole]??[]){
             const control=check(config.agents[agent.id]?.includes(server));
@@ -555,7 +570,6 @@ export function mountSettings(root,onChanged,workspace,integration={}){
             const entry=node('details');
             const edit=node('a','Configure agent');
             edit.href='#orchestration/agents/'+agent.id;
-            const eligibility=agent.access==='disabled'?'Agent disabled':agent.access==='eligible'?'Eligible':'MCP tool disabled';
             entry.append(node('summary',agent.name+' · '+agent.routeRole+' · '+eligibility),edit,...fields);
             agentFields.push(entry);
           }
@@ -610,13 +624,18 @@ export function mountSettings(root,onChanged,workspace,integration={}){
           const metric=(title,value)=>{
             const cell=node('div');cell.append(node('small',title),node('strong',value));return cell;
           };
-          metrics.replaceChildren(metric('MCP runtime',config.enabled?last:'Disabled'),metric('Active calls',active+' / '+config.limit),
+          if(!local){
+            metrics.replaceChildren(metric('Docker Gateway','Local only'),metric('Catalog servers',Object.keys(catalog).length),
+              metric('Agents',agents.length),metric('Recorded calls',history.length));
+          }else metrics.replaceChildren(metric('MCP runtime',config.enabled?last:'Disabled'),metric('Active calls',active+' / '+config.limit),
             metric('Enabled servers',config.servers.length+' / '+Object.keys(catalog).length),metric('Pending approvals',String(pending)));
-          const probe=history.find(e=>e.agent==='settings');
-          const gateway=!config.servers.includes('time')||!config.enabled?'Disabled':probe?probe.status+' · '+date(probe.at):'Not tested';
-          diagnostics.textContent='Gateway test · '+gateway+' · '+(last==='Unavailable'?'Check Docker Desktop, Gateway availability and local images. Review the timeout and server grants.':
-            'Discovered this session · '+(discovered.join(', ')||'No tools yet'));
-          if(!stale&&data.revision!==(config.revision??0)){stale=true;updateControls();}
+          if(local){
+            const probe=history.find(e=>e.agent==='settings');
+            const gateway=!config.servers.includes('time')||!config.enabled?'Disabled':probe?probe.status+' · '+date(probe.at):'Not tested';
+            diagnostics.textContent='Gateway test · '+gateway+' · '+(last==='Unavailable'?'Check Docker Desktop, Gateway availability and local images. Review the timeout and server grants.':
+              'Discovered this session · '+(discovered.join(', ')||'No tools yet'));
+            if(!stale&&data.revision!==(config.revision??0)){stale=true;updateControls();}
+          }else diagnostics.textContent='';
           const signature=JSON.stringify([tasks,history,filter.value]);
           if(previous===signature)return;
           previous=signature;
@@ -635,7 +654,7 @@ export function mountSettings(root,onChanged,workspace,integration={}){
             return item;
           }));
           if(focused)body.querySelector('[data-execution="'+CSS.escape(focused)+'"]')?.focus({preventScroll:true});
-          if(!entries.length)logs.append(node('p','No matching executions.','config-description'));
+          if(!entries.length)logs.append(node('p',history.length?'No matching executions.':'No executions recorded in this workspace.','config-description'));
         }
         let snapshot={tasks:[],history,active,last,discovered,revision:config.revision??0};
         filter.onchange=()=>render(snapshot);
@@ -647,9 +666,19 @@ export function mountSettings(root,onChanged,workspace,integration={}){
         const manage=node('a','Open Orchestration');manage.href='#orchestration';access.append(manage);
         const catalogCard=card('Servers','Time uses the Gateway. File reads share one reviewed file. Memory starts empty for each call.',fieldGrid(...serverFields),blocked);
         for(const panel of [controls,catalogCard,access])panel.oninput=()=>{dirty=true;updateControls();};
-        body.replaceChildren(metrics,controls,card('Live activity','Review and decide on requests in Orchestration.',live),
-          catalogCard,access,card('Execution history','Last 50 requests. Source content stays out of this log.',filter,logs));
-        updateControls();
+        const historyCard=card('Execution history',local?'Last 50 requests. Source content stays out of this log.':'Last 50 requests recorded in this workspace. Local activity is not synced.',filter,logs);
+        if(local){
+          body.replaceChildren(metrics,controls,card('Live activity','Review and decide on requests in Orchestration.',live),
+            catalogCard,access,historyCard);
+          updateControls();
+        }else{
+          diagnostics.setAttribute('role','status');
+          body.replaceChildren(metrics,
+            card('Read-only workspace','Docker tools run only on a local Studio instance. To configure access or test the Gateway, open Settings → MCP Manager in Studio on your computer.',refresh,diagnostics),
+            card('Server catalog','These tools are supported locally. They are unavailable on this deployment.',fieldGrid(...serverFields),blocked),
+            card('Agent eligibility','Role eligibility does not grant tool access.',agentFields.length?fieldGrid(...agentFields):node('p','No agents in this workspace.')),
+            historyCard);
+        }
         render(snapshot);
         async function poll(){
           if(token!==generation||!body.isConnected||section!=='mcp')return;

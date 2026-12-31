@@ -2,7 +2,7 @@
 
 ## MCP Manager
 
-Open Settings → Advanced → MCP Manager or use `#settings/mcp` on local Studio. Enable MCP and time, save, then test the Gateway. The test checks UTC time only. Discovered tools reflect successful connections during this session. Hosted and container deployments show a local-only notice.
+Open Settings → Advanced → MCP Manager or use `#settings/mcp` on local Studio. Enable MCP and time, save, then test the Gateway. The test checks UTC time only. Discovered tools reflect successful connections during this session. Hosted and container deployments show a read-only catalog, agent eligibility and workspace history. They cannot invoke Docker or save tool grants.
 
 Expand an agent under Agent access to assign enabled servers. Configure agent opens the matching agent definition, where the agent and its MCP tool must also be enabled. File and temporary memory reads require a separate approval for every task. Follow Review approval to inspect the request in Orchestration. The manager refreshes activity every five seconds while visible and shows the latest 50 audit entries without source text.
 
