@@ -106,9 +106,9 @@ function table(headers,rows){
   }
   element.append(thead,tbody);wrapper.append(element);return wrapper;
 }
-async function request(path='',method='GET',body){
+async function request(path='',method='GET',body,signal){
   const response=await fetch('/api/settings'+path,{
-    method,...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    method,signal,...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   });
   const result=await response.json();
   if(!response.ok) throw Object.assign(Error(result.error??'Request failed.'),{status:response.status});
@@ -655,7 +655,7 @@ export function mountSettings(root,onChanged,workspace,integration={}){
           if(token!==generation||!body.isConnected||section!=='mcp')return;
           if(!document.hidden&&body.getClientRects().length){
             try{
-              const next=await request('/mcp/activity');
+              const next=await request('/mcp/activity','GET',undefined,AbortSignal.timeout(10000));
               if(token!==generation||!body.isConnected)return;
               snapshot=next;render(next);
             }catch(error){

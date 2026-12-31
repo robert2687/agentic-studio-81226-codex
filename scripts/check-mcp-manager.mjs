@@ -31,9 +31,14 @@ try{
   await panel.getByLabel('Enable MCP').check();
   await panel.getByRole('checkbox',{name:/^time .*get_current_time/}).check();
   const timeout=panel.getByRole('spinbutton',{name:/Timeout/});
+  let writes=0;
+  page.on('request',req=>{if(req.method()==='PUT'&&req.url().endsWith('/mcp'))writes++;});
   await timeout.fill('121');
   await button('Save MCP settings').click();
   assert.equal(await timeout.evaluate(el=>el.validity.valid),false);
+  const saved=await (await page.request.get(url+'/api/settings/mcp')).json();
+  assert.equal(writes,0);
+  assert.notEqual(saved.config.timeout,121);
   await timeout.fill('60');
   const response=page.waitForResponse(r=>r.request().method()==='PUT'&&r.url().endsWith('/mcp'));
   await button('Save MCP settings').click();

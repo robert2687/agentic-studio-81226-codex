@@ -20,6 +20,9 @@ export function createOrchestration(filename,{models,runners,pin=()=>({}),concur
       CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES agent_runs(id), status TEXT NOT NULL, data TEXT NOT NULL);
       CREATE INDEX agent_tasks_run ON agent_tasks(run_id);
       CREATE TABLE agent_usage (id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES agent_runs(id), task_id TEXT NOT NULL REFERENCES agent_tasks(id), model TEXT NOT NULL, input INTEGER, output INTEGER, cost REAL);
+    `,`
+      CREATE INDEX agent_tasks_live ON agent_tasks(status)
+      WHERE status IN ('QUEUED','RUNNING','WAITING_APPROVAL');
     `]);
   }catch(error){db.close();throw error;}
 
@@ -383,12 +386,12 @@ export function createOrchestration(filename,{models,runners,pin=()=>({}),concur
       WHERE json_extract(data,'$.tool')='mcp' AND json_extract(data,'$.input.project')=?`).run(project);
   }
   // Never send task inputs, source, model context or instructions to the manager.
-  function mcpActivity(){
-    return liveTasks.all().map(decode).filter(task=>task.tool==='mcp')
-      .map(({id,run,agent,input,status,started,created})=>({
-        id,run,agent:agent.id,server:input.server,status,started,created
-      }));
-  }
+  const liveMcp=db.prepare(`SELECT id,run_id AS run,status,
+    json_extract(data,'$.agent.id') AS agent,json_extract(data,'$.input.server') AS server,
+    json_extract(data,'$.started') AS started,json_extract(data,'$.created') AS created
+    FROM agent_tasks WHERE status IN ('QUEUED','RUNNING','WAITING_APPROVAL')
+    AND json_extract(data,'$.tool')='mcp' ORDER BY rowid`);
+  function mcpActivity(){return liveMcp.all();}
   return {mcpAgents,mcpActivity,purgeMcp,activity,overview,saveDefinition,clone,remove,start,detail,decide,cancel,close(){
     closed=true;clearTimeout(retryTimer);
     for(const controller of controllers.values())controller.abort();
