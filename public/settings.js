@@ -527,7 +527,8 @@ export function mountSettings(root,onChanged,workspace,integration={}){
     const body=node('div','Loading MCP settings…');
     async function load(method='GET',value){
       try{
-        const {config,catalog,roles,last,active,agents,history,discovered}=await request('/mcp',method,value);
+        const {local,config,catalog,roles,last,active,agents,history,discovered}=await request('/mcp',method,value);
+        if(!local)return body.replaceChildren(card('Docker MCP Gateway','MCP tools require a local, loopback-only Studio instance.'));
         const enabled=check(config.enabled),timeout=input(config.timeout,'number'),limit=input(config.limit,'number');
         Object.assign(timeout,{min:5,max:120,step:1,required:true});
         Object.assign(limit,{min:1,max:3,step:1,required:true});
@@ -542,7 +543,7 @@ export function mountSettings(root,onChanged,workspace,integration={}){
           for(const server of roles[agent.routeRole]??[]){
             const control=check(config.agents[agent.id]?.includes(server));
             grants.push([agent.id,server,control]);
-            agentFields.push(label(agent.name+' · '+server,control,server==='time'?'Allow':'Require approval'));
+            agentFields.push(label(agent.name+' · '+server,control,server==='time'?'Allow':server==='memory'?'Approval required · empty temporary graph':'Require approval'));
           }
         }
         const refresh=button('Refresh',()=>submit('GET'));
@@ -561,7 +562,7 @@ export function mountSettings(root,onChanged,workspace,integration={}){
           const selected=servers.filter(([,c])=>c.checked&&!c.disabled).map(([id])=>id);
           const permissions={};
           for(const [id,server,c] of grants)if(c.checked&&selected.includes(server))(permissions[id]??=[]).push(server);
-          return submit('PUT',{enabled:enabled.checked,timeout:Number(timeout.value),limit:Number(limit.value),servers:selected,agents:permissions});
+          return submit('PUT',{revision:config.revision??0,enabled:enabled.checked,timeout:Number(timeout.value),limit:Number(limit.value),servers:selected,agents:permissions});
         },'primary');
         const test=button('Test Gateway',()=>submit('POST',{}));test.disabled=!config.enabled||!config.servers.includes('time');
         body.replaceChildren(card('Docker MCP Gateway',last+' · '+active+' running · Discovered tools '+(discovered.join(', ')||'none'),

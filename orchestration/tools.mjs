@@ -17,7 +17,7 @@ export function toolInput(tool,body){
     if(typeof body.project!=='string'||!projectId.test(body.project)||!['time','filesystem','memory'].includes(body.server)||
       Object.keys(body).some(k=>!['server','project','path'].includes(k)))throw rejected('Choose an approved MCP server and project.');
     if(body.server==='filesystem'){
-      if(typeof body.path!=='string'||!/^([a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(js|ts|jsx|tsx|css|html|md|py)$/.test(body.path)||/secret|credential|token|password|private|config/i.test(body.path))throw rejected('Choose a non-sensitive source path.');
+      if(typeof body.path!=='string'||!/^([a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.(js|ts|jsx|tsx|css|html|md|py)$/.test(body.path)||/secret|credential|token|password|private|config/i.test(body.path))throw rejected('Choose a non-sensitive source path.');
       return {server:body.server,project:body.project,path:requireEditable(body.path)};
     }
     return {server:body.server,project:body.project};

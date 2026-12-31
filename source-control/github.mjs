@@ -499,7 +499,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
       }finally{await rm(temporary,{recursive:true,force:true});}
     });
   }
-  async function manageProject(id,body,{busy=()=>false}={}){
+  async function manageProject(id,body,{busy=()=>false,purgeMcp=()=>{}}={}){
     const action=body.action;
     if(!['rename','duplicate','archive','restore','trash','permanent'].includes(action))throw Error('Choose a project action.');
     const name=typeof body.name==='string'?body.name.trim():'';
@@ -519,6 +519,7 @@ export async function createSourceControl({dir,buildFiles,settings,runInfo=()=>n
         const metadata=await lstat(folder).catch(error=>{if(error.code!=='ENOENT')throw error;});
         if(metadata&&!metadata.isDirectory())throw new GitHubError(409,'The project storage is not a managed directory.');
         save({...project,deletionStatus:'purging'});
+        purgeMcp(id);
         try{await rm(folder,{recursive:true,force:true});}
         catch{throw new GitHubError(500,'Could not remove local project files. Check folder permissions and retry permanent deletion.');}
         db.exec('BEGIN IMMEDIATE');

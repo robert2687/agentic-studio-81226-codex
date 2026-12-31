@@ -206,6 +206,9 @@ test('MCP file reads require independent approval and cannot hand off tool data'
   for(const entry of waiting.tasks)studio.decide(run.id,entry.id,{decision:entry.key==='one'?'approve':'reject'});
   await waitFor(studio,run.id,complete);
   assert.deepEqual(calls,['one']);
+  assert.ok(studio.detail(run.id).tasks.some(t=>t.result?.text==='Reviewed'));
+  studio.purgeMcp('11111111-1111-1111-1111-111111111111');
+  assert.ok(studio.detail(run.id).tasks.every(t=>!t.result));
   assert.throws(()=>launch(studio,[read('source'),task(actor,'model',{dependsOn:['source'],handoff:true})]),/Review MCP/);
  }finally{studio.close();}
 });
