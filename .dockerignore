@@ -7,6 +7,7 @@
 !editor/**
 !fullstack/**
 !orchestration/**
+!mcp/**
 !packages/shared/**
 !platform/**
 !quality/**
