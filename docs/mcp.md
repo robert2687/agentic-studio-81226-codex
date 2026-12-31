@@ -2,7 +2,15 @@
 
 ## MCP Manager
 
-Open Settings → Advanced → MCP Manager or use `#settings/mcp` on local Studio. Enable MCP and time, save, then test the Gateway. The test checks UTC time only. Discovered tools reflect successful connections during this session. Hosted and container deployments show a read-only catalog, agent eligibility and workspace history. They cannot invoke Docker or save tool grants.
+Open Settings → Advanced → MCP Manager or use `#settings/mcp` on local Studio. Enable MCP and time, save, then test the Gateway. The test checks UTC time only. Discovered tools reflect successful connections during this session. Prisma deployments with a configured public hostname and mandatory Studio password use built-in MCP servers. Other remote and container deployments remain read-only. Remote deployments cannot invoke Docker.
+
+### Hosted MCP on Prisma
+
+Unlock Settings → MCP Manager. Enable MCP and time, save, then test the Gateway. Create an MCP-only agent before editing grants, or enable the MCP tool on an existing agent in Orchestration. Select allowed servers for the agent, save and choose an agent, tool and active project in Run MCP tool. Review pending requests in Orchestration.
+
+Each call opens a separate SDK in-memory client/server pair with one allowlisted capability. No command, external endpoint, model or Docker access is required. The server returns UTC time, approved source text from the project editor, or an approved summary of document and assignment counts. File and memory operations require per-task approval. The existing session, role, project, time, concurrency, result size and audit controls apply.
+
+Hosted grants default to disabled and are stored separately from local grants in the existing workspace database. Retention across deployments depends on persistent storage for the Studio data directory. Run `node scripts/check-prisma-mcp.mjs` to validate this workflow in a temporary project.
 
 Expand an agent under Agent access to assign enabled servers. Configure agent opens the matching agent definition, where the agent and its MCP tool must also be enabled. File and temporary memory reads require a separate approval for every task. Follow Review approval to inspect the request in Orchestration. The manager refreshes activity every five seconds while visible and shows the latest 50 audit entries without source text.
 

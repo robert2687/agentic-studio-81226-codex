@@ -35,8 +35,8 @@ export function settingsRoutes(store,send,readBody,{runAutomation,mcp,mcpActivit
     }
     requireSession(request,authorized,'Open Settings to start an authorized local session.');
     if(pathname==='/api/settings/mcp/activity'&&method==='GET'){
-      const {local,last,active,discovered,history,config}=await mcp.manage('GET');
-      return reply(200,{local,last,active,discovered,history,revision:config.revision??0,tasks:local?mcpActivity():[]});
+      const {local,hosted,last,active,discovered,history,config}=await mcp.manage('GET');
+      return reply(200,{local,last,active,discovered,history,revision:config.revision??0,tasks:(local||hosted)?mcpActivity():[]});
     }
     if(pathname==='/api/settings/mcp'&&['GET','POST','PUT'].includes(method))
       return reply(200,await mcp.manage(method,method==='GET'?null:await readBody(request,{limit:32000})));

@@ -98,3 +98,34 @@ test('manager exposes agent eligibility without instructions or unrelated tools'
  assert.deepEqual(Object.keys(agents[2]).sort(),['access','id','name','routeRole']);
  await router.close();
 });
+
+test('hosted SDK tools isolate grants, projects and approvals from Docker',async()=>{
+ const state=new Map([['mcp',config]]);
+ const settings={workspaceGet:k=>state.get(k),workspacePut:(k,v)=>state.set(k,v),audit(){}};
+ const planner={...agent,id:'22222222-2222-2222-2222-222222222222',routeRole:'planning'};
+ let reads=0;
+ const source={projectCatalog:()=>[{id,name:'Sample'}],editor:{read:async()=>{reads++;return 'const value = 42;';}}};
+ const router=createMcp(settings,()=>source,()=>[agent,planner],{local:false,hosted:true,counts:()=>({documents:2,assignments:1})});
+ try{
+   assert.equal((await router.manage('GET')).config.enabled,false);
+   await assert.rejects(router.manage('PUT',{...config,agents:{[planner.id]:['filesystem']}}));
+   const grants={...config,servers:[...config.servers,'memory'],agents:{...config.agents,[planner.id]:['memory']}};
+   await router.manage('PUT',grants);
+   assert.equal(state.get('mcp'),config);
+   assert.equal((await router.manage('POST')).history[0].status,'COMPLETED');
+   const run=(server,a=agent,approve=false,project=id)=>router.run({signal:AbortSignal.timeout(3000),
+     task:{agent:a,id,run:id,input:toolInput('mcp',{server,project,path:'index.js'}),approval:approve?{decision:'approve'}:null}});
+   await assert.rejects(run('filesystem'),/DENIED/);
+   await assert.rejects(run('filesystem',agent,true,planner.id),/DENIED/);
+   await assert.rejects(run('memory',agent,true),/DENIED/);
+   assert.equal(reads,0);
+   assert.match((await run('time')).text,/UTC/);
+   assert.match((await run('filesystem',agent,true)).text,/value = 42/);
+   assert.match((await run('memory',planner,true)).text,/2 documents/);
+   source.editor.read=async()=> 'password = hidden';
+   await assert.rejects(run('filesystem',agent,true),/FAILED/);
+   assert.doesNotMatch(JSON.stringify(state.get('mcpEvents')),/hidden|value = 42/);
+   await router.manage('PUT',{...grants,revision:1,enabled:false});
+   await assert.rejects(run('time'),/DENIED/);
+ }finally{await router.close();}
+});

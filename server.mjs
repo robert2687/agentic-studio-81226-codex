@@ -64,6 +64,7 @@ await chmod(settingsFile,0o600);
 const audit=sqliteAuditSink(settings);
 const runAutomation=releaseWorkflows({findRun:id=>saved.get(id),checkRelease:inspectRelease,enforceWorkflow:settings.enforceWorkflow});
 const mcp=createMcp(settings,()=>sourceControl,()=>orchestration.mcpAgents(),{
+  hosted:Boolean(hostedDomain?.endsWith('.prisma.build')),counts:id=>library.counts(id),
   local:!hostedDomain&&process.env.STUDIO_CONTAINER!=='1'&&isLoopback(process.env.STUDIO_BIND??'127.0.0.1')
 });
 const settingsApi=settingsRoutes(settings,send,readJsonObject,{runAutomation,mcp,mcpActivity:()=>orchestration.mcpActivity()});

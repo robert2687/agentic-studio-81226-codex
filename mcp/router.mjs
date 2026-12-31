@@ -1,5 +1,6 @@
 import {EventEmitter,once} from 'node:events';
 import {randomUUID} from 'node:crypto';
+import {hostedSession} from './hosted.mjs';
 import {Session} from './client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
@@ -43,9 +44,12 @@ export function isolated(server,dir){
 
 function containsCredential(text){return /bearer\s|gh[pousr]_|github_pat_|AIza|nvapi-|sk-|PRIVATE KEY/i.test(text);}
 
-export function createMcp(settings,source,agents,{local=true}={}){
+export function createMcp(settings,source,agents,{local=true,hosted=false,counts}={}){
+  if(local&&hosted)throw Error('Choose a single MCP runtime.');
+  const available=local||hosted;
+  const key=hosted?'mcpHosted':'mcp';
   const gateway=new Session();
-  const config=()=>!local?defaults:settings.workspaceGet('mcp')??defaults;
+  const config=()=>!available?defaults:settings.workspaceGet(key)??defaults;
   const sessions=new Set();
   const slots=new EventEmitter();
   let active=0,timer,last='Idle',discovered=[];
@@ -73,15 +77,32 @@ export function createMcp(settings,source,agents,{local=true}={}){
       const timeout=c.timeout*1000;
       const stop=AbortSignal.any([signal,AbortSignal.timeout(timeout)]);
       let args={};
-      if(server==='time'){
+      async function approvedSource(){
+        const value=sharedText(await source().editor.read(project,path));
+        if(containsCredential(value)||/password|credential|secret|api[_-]?key|token|private key/i.test(value))throw Error();
+        return value;
+      }
+      if(hosted){
+        const readers={
+          time:()=>JSON.stringify({timezone:'UTC',datetime:new Date().toISOString()}),
+          filesystem:approvedSource,
+          memory:()=>{
+            const {documents,assignments}=counts(project);
+            return JSON.stringify({entities:[{name:'Project knowledge',entityType:'summary',
+              observations:[documents+' documents',assignments+' assignments']}],relations:[]});
+          }
+        };
+        if(!Object.hasOwn(readers,server))throw Error();
+        client=hostedSession(catalog[server][0],readers[server]);
+        sessions.add(client);
+      }else if(server==='time'){
         client=active===1?gateway:new Session();
         if(client!==gateway)sessions.add(client);
         args={timezone:'UTC'};
       }else{
         dir=await mkdtemp(join(tmpdir(),'studio-mcp-'));
         if(server==='filesystem'){
-          const value=sharedText(await source().editor.read(project,path));
-          if(containsCredential(value)||/password|credential|secret|api[_-]?key|token|private key/i.test(value))throw Error();
+          const value=await approvedSource();
           await writeFile(join(dir,'source.txt'),value,{mode:0o444});
           args={path:'/workspace/source.txt'};
         }
@@ -100,7 +121,7 @@ export function createMcp(settings,source,agents,{local=true}={}){
     }catch{
       if(event.status==='FAILED'){last='Unavailable';if(client===gateway)await gateway.close();}
       if(signal.aborted)event.status='CANCELLED';
-      throw Error('MCP '+event.status+'. Check assignments, tool availability and Docker.');
+      throw Error('MCP '+event.status+(hosted?'. Check the saved grant, approval and project.':'. Check assignments, tool availability and Docker.'));
     }finally{
       if(client&&client!==gateway){sessions.delete(client);await client.close();}
       if(dir)await rm(dir,{recursive:true,force:true}).catch(()=>{event.cleanupFailed=true;});
@@ -111,14 +132,23 @@ export function createMcp(settings,source,agents,{local=true}={}){
     }
   }
   return {close,run:ctx=>execute(ctx),async manage(method,body){
-    if(!local&&method!=='GET')throw Error('MCP requires local Studio.');
+    if(!available&&method!=='GET')throw Error('MCP requires local Studio.');
     if(method==='PUT'){
+      if(hosted){
+        const definitions=agents();
+        for(const [id,list] of Object.entries(validate(body).agents)){
+          const agent=definitions.find(a=>a.id===id);
+          if(!agent?.enabled||!agent.tools.includes('mcp')||list.some(server=>!roles[agent.routeRole]?.includes(server)))
+            throw Error('Enable MCP on an eligible agent before assigning tools.');
+        }
+      }
       if((body?.revision??0)!==(config().revision??0))throw Error('MCP settings changed. Refresh before saving.');
       if(active)throw Error('Wait for active tools to finish.');
-      settings.workspacePut('mcp',{...validate(body),revision:(config().revision??0)+1});await close();last='Idle';discovered=[];
+      settings.workspacePut(key,{...validate(body),revision:(config().revision??0)+1});await close();last='Idle';discovered=[];
     }
     if(method==='POST')await execute({task:{input:{server:'time'},agent:{id:'settings'},id:randomUUID()},signal:new AbortController().signal},true);
-    return {local,config:config(),catalog,roles,last,active,discovered,history:history(),agents:agents().map(({id,name,routeRole,enabled,tools})=>({
+    const projects=hosted?source().projectCatalog().filter(p=>!p.archivedAt&&!p.deletedAt&&!p.deletionStatus).map(({id,name})=>({id,name})):[];
+    return {local,hosted,projects,config:config(),catalog,roles,last,active,discovered,history:history(),agents:agents().map(({id,name,routeRole,enabled,tools})=>({
       id,name,routeRole,access:!enabled?'disabled':tools.includes('mcp')?'eligible':'missing-tool'
     }))};
   }};
