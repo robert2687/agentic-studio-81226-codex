@@ -90,3 +90,11 @@ test('inactive projects cannot expose files and stale configuration is rejected'
  await assert.rejects(router.manage('PUT',config),/Refresh/);
  await router.close();
 });
+
+test('manager exposes agent eligibility without instructions or unrelated tools',async()=>{
+ const router=createMcp({workspaceGet:()=>null},()=>({}),()=>[agent,{...agent,enabled:false},{...agent,tools:['model'],instructions:'private'}]);
+ const {agents}=await router.manage('GET');
+ assert.deepEqual(agents.map(a=>a.access),['eligible','disabled','missing-tool']);
+ assert.deepEqual(Object.keys(agents[2]).sort(),['access','id','name','routeRole']);
+ await router.close();
+});

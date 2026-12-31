@@ -52,6 +52,11 @@ try{
     assert.equal(await panel.locator('.mcp-event').count(),0);
     console.log('Live Docker Gateway probe and execution filter passed.');
   }
+  await page.context().clearCookies();
+  await panel.getByText('Session expired',{exact:true}).waitFor();
+  assert.equal(await panel.locator('.mcp-event').count(),0);
+  await button('Reconnect').click();
+  await button('Save MCP settings').waitFor();
   assert.deepEqual(errors,[]);
   console.log('Manager route, authorization, responsive layout, validation and persistence passed.');
 }finally{

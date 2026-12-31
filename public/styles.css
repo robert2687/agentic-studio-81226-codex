@@ -520,7 +520,7 @@ body[data-workspace-density=spacious] .stage{min-height:68px}
 .mcp-manager .mcp-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:10px}
 .mcp-metrics>div{display:grid;gap:6px;padding:12px;border:1px solid var(--border);background:var(--panel);border-radius:12px}
 .mcp-metrics small,.mcp-event small{color:var(--muted)}
-.mcp-manager :is(a,summary){color:var(--accent);cursor:pointer}
+.mcp-manager :is(a,summary){color:var(--text);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .mcp-manager :is(.settings-actions,.config-field,.mcp-event,.mcp-metrics){overflow-wrap:anywhere;min-width:0}
 .mcp-manager .config-field:has(input[type=checkbox]){grid-template-columns:20px 1fr;align-items:center}
 .mcp-manager input[type=checkbox]{grid-area:1/1;margin:0}
