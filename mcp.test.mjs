@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {decision,validate,createMcp} from './mcp/router.mjs';
+import {toolInput} from './orchestration/tools.mjs';
+import {Session} from './mcp/client.mjs';
+import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
+import {Server} from '@modelcontextprotocol/sdk/server/index.js';
+import {ListToolsRequestSchema,CallToolRequestSchema} from '@modelcontextprotocol/sdk/types.js';
+const id='11111111-1111-1111-1111-111111111111';
+const agent={enabled:true,id,tools:['mcp'],routeRole:'coding'};
+const config=validate({enabled:true,timeout:10,limit:1,servers:['filesystem','time'],agents:{[id]:['filesystem','time']}});
+test('policy denies unassigned agents and unsupported servers',()=>{
+ assert.equal(decision(config,agent,'time'),'ALLOW');
+ assert.equal(decision(config,agent,'filesystem'),'REQUIRE_APPROVAL');
+ assert.equal(decision(config,{...agent,id:'other'},'filesystem'),'DENY');
+ assert.equal(decision(config,agent,'git_push'),'DENY');
+ assert.throws(()=>validate({...config,servers:['fetch']}));
+ assert.throws(()=>validate({...config,limit:999}));
+});
+test('rejects private paths and argument injection',()=>{
+ for(const path of ['../foo.js','.env','.ssh/config','credentials.js','a/.terraform/a.js','/etc/passwd','x\\file.ts'])
+   assert.throws(()=>toolInput('mcp',{project:id,server:'filesystem',path}));
+ assert.throws(()=>toolInput('mcp',{project:id,server:'time',args:{command:'x'}}));
+});
+test('approval and missing project checks precede any file read',async()=>{
+ const events=[];
+ const router=createMcp({workspaceGet:k=>k==='mcp'?config:null,workspacePut:(_,v)=>events.push(v),audit(){}},()=>({projectCatalog:()=>[{id}]}),()=>[agent]);
+ for(const approved of [false,true]){
+   await assert.rejects(router.run({task:{input:{project:approved?'other':id,server:'filesystem'},agent,approval:approved?{decision:'approve'}:null},signal:new AbortController().signal}),/DENIED/);
+ }
+ assert.equal(events.length,2);
+ await router.close();
+});
+test('SDK discovery, validation, reuse and shutdown with in-memory transport',async()=>{
+ const [a,b]=InMemoryTransport.createLinkedPair();
+ const server=new Server({name:'fixture',version:'1'},{capabilities:{tools:{}}});
+ server.setRequestHandler(ListToolsRequestSchema,()=>({tools:[{name:'read',inputSchema:{type:'object',required:['n'],properties:{n:{type:'number'}}}}]}));
+ server.setRequestHandler(CallToolRequestSchema,()=>({content:[{type:'text',text:'x'.repeat(10000)}]}));
+ await server.connect(b);
+ let starts=0;
+ const session=new Session(()=>{starts++;return a;});
+ const signal=AbortSignal.timeout(2000);
+ try{
+  await assert.rejects(session.invoke('read',{},signal,500),/Invalid/);
+  assert.equal((await session.invoke('read',{n:1},signal,500)).length,8000);
+  assert.equal(starts,1);
+ }finally{await session.close();await server.close();}
+});
+test('cancelled denials do not release an execution slot',async()=>{
+ const router=createMcp({workspaceGet:()=>config,workspacePut(){},audit(){}},()=>({}),()=>[agent]);
+ await assert.rejects(router.run({task:{input:{project:id,server:'filesystem'},agent},signal:AbortSignal.abort()}),/CANCELLED/);
+ assert.equal((await router.manage('GET')).active,0);
+ assert.throws(()=>validate({...config,servers:[['time']]}));
+ await router.close();
+});

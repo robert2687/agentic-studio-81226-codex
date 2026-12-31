@@ -25,6 +25,7 @@ import { sourceControlRoutes } from './source-control/routes.mjs';
 import { editorRoutes } from './editor/routes.mjs';
 import { createOrchestration } from './orchestration/store.mjs';
 import { orchestrationRoutes } from './orchestration/routes.mjs';
+import {createMcp} from './mcp/router.mjs';
 import { taskTools } from './orchestration/tools.mjs';
 import { instrumentReleasePreview } from './quality/diagnostics.mjs';
 import { createQuality } from './quality/store.mjs';
@@ -62,7 +63,8 @@ const profiles=workspaceSettings({get:settings.workspaceGet,put:settings.workspa
 await chmod(settingsFile,0o600);
 const audit=sqliteAuditSink(settings);
 const runAutomation=releaseWorkflows({findRun:id=>saved.get(id),checkRelease:inspectRelease,enforceWorkflow:settings.enforceWorkflow});
-const settingsApi=settingsRoutes(settings,send,readJsonObject,{runAutomation});
+const mcp=createMcp(settings,()=>sourceControl,()=>orchestration.overview().agents);
+const settingsApi=settingsRoutes(settings,send,readJsonObject,{runAutomation,mcp});
 const sourceControl=await createSourceControl({dir:fileURLToPath(dir),buildFiles:id=>{const run=saved.get(id);return run?.status==='completed'?run.files:null;},settings,runInfo:id=>saved.get(id),notify});
 const workspaceApi=workspaceRoutes({authorized:settingsApi.authorized,notifications,profiles,settings,sourceControl});
 const editorApi=editorRoutes(sourceControl,{orchestration:()=>orchestration,quality:()=>quality,memory:(scope,documents)=>library.action({action:'preview',scope,documents,budget:8000}),authorized:settingsApi.authorized,send,readBody:readJsonObject});
@@ -150,7 +152,7 @@ const library=createLibrary(libraryFile,{settings,projects:()=>sourceControl.sta
 await chmod(libraryFile,0o600);
 const orchestrationFile=fileURLToPath(new URL('agents.sqlite',dir));
 const orchestration=createOrchestration(orchestrationFile,{concurrency:lowResource?2:4,pin:library.pin,models:settings.choices,onFailure:recordQuality,notify,runners:taskTools({
-  library,settings,sourceControl,runAutomation,build:async({brief,buildType},signal)=>{
+  mcp,library,settings,sourceControl,runAutomation,build:async({brief,buildType},signal)=>{
     settings.enforceWorkflow('generate');
     const {run,completion}=await startBuild(normalize({brief,buildType,mode:'fast',route:'local'},settings),signal);
     await completion;
@@ -215,6 +217,7 @@ const server=http.createServer(async(req,res)=>{
   try {
     const url=new URL(req.url,'http://localhost');
     const path=url.pathname;
+    if(req.method==='GET'&&path==='/favicon.ico'){res.writeHead(204);return res.end();}
     requireRemoteSession(req,path,settingsApi.authorized);
     let auditAction='';
     auditMutations(req,res,{requestId,pathname:path,append:audit},()=>auditAction);
@@ -334,6 +337,7 @@ if((containerMode||!isLoopback(bind))&&!process.env.STUDIO_SETTINGS_PASSWORD?.tr
   throw Error('Set STUDIO_SETTINGS_PASSWORD before listening outside loopback.');
 for(const event of ['SIGINT','SIGTERM'])process.once(event,()=>{
   server.close();
+  void mcp.close();
   sourceControl.editor.assistant.jobs.shutdown();
   void editorApi.shutdown();
   for(const controller of active.values())controller.abort();

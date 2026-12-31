@@ -131,7 +131,7 @@ export function createOrchestration(filename,{models,runners,pin=()=>({}),concur
       const task={id:randomUUID(),run:runId,key:entry.key,agent:definition,tool:entry.tool,maxAttempts:1+retries,
         description:sharedText(text(entry.description,4000,'task description')),expected:sharedText(text(entry.expected,700,'expected output')),
         input:toolInput(entry.tool,entry.input??{}),depends,condition,handoff,
-        approvalRequired:entry.approval===true||entry.tool==='generate',approval:null,status:'QUEUED',attempt:0,attempts:[],created:now()};
+        approvalRequired:(entry.tool==='mcp'&&entry.input?.server!=='time')||entry.approval===true||entry.tool==='generate',approval:null,status:'QUEUED',attempt:0,attempts:[],created:now()};
       if(entry.tool==='model')task.input=pin(definition,entry.input??{});
       indexed.set(entry.key,task);
     }
@@ -139,6 +139,7 @@ export function createOrchestration(filename,{models,runners,pin=()=>({}),concur
       for(const key of task.depends){
         const dependency=indexed.get(key);
         if(!dependency||dependency===task)throw rejected('Task dependencies must refer to other tasks in this run.');
+        if(task.handoff&&dependency.tool==='mcp')throw rejected('Review MCP results before sharing them with models.');
         if(task.handoff&&dependency.tool==='model'&&dependency.input.project&&dependency.input.project!==task.input.project)
           throw rejected('Project knowledge handoffs must stay in the same project.');
         if(task.handoff&&!dependency.agent.permissions.includes('sendContext'))throw rejected('Every handoff source needs permission to send results.');

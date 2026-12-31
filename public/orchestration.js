@@ -301,10 +301,11 @@ export function mountOrchestration(root,{openSettings}){
     section.open=expanded.has(task.id)||task.status==='WAITING_APPROVAL';
     section.ontoggle=()=>{if(section.open)expanded.add(task.id);else expanded.delete(task.id);};
     const heading=node('summary');
-    heading.append(node('strong',task.agent.name),node('span',state.tools[task.tool].name,'config-description'),badge(task.status));
+    heading.append(node('strong',task.agent.name),node('span',task.tool==='mcp'?'MCP · '+task.input.server:state.tools[task.tool].name,'config-description'),badge(task.status));
     section.append(heading,details([['Task ID',task.id],['Task',task.description],['Expected output',task.expected],
       ['Attempts',task.attempt+' / '+(task.maxAttempts??task.agent.maxIterations)],['Started',clock(task.started)],
       ['Approval',task.approval?task.approval.decision+' · '+clock(task.approval.at):task.approvalRequired?'Required':'—']]));
+    if(task.tool==='mcp'&&task.started&&task.finished)section.append(node('p','Duration '+(Date.parse(task.finished)-Date.parse(task.started))+' ms'));
     if(task.skipped)section.append(node('p','Skipped because its dependency condition did not match.','config-description'));
     if(task.error)section.append(node('p',task.error,'error'));
     if(task.attempts.length>1){
@@ -404,8 +405,9 @@ export function mountOrchestration(root,{openSettings}){
       const retries=input(task.retries??retryLimit,'number');
       Object.assign(retries,{min:0,max:retryLimit,required:task.tool==='model'});
       retries.oninput=()=>{task.retries=retries.value===''?undefined:Number(retries.value);};
-      const approval=checkbox(task.approval||task.tool==='generate');
-      approval.disabled=task.tool==='generate';
+      const forced=task.tool==='generate'||(task.tool==='mcp'&&task.input.server!=='time');
+      const approval=checkbox(task.approval||forced);
+      approval.disabled=forced;
       approval.onchange=()=>{task.approval=approval.checked;};
       const requirements=dependencies.length?fields(...dependencies):node('p','Starts without dependencies.','config-description');
       form.append(card('Task '+(index+1),fields(field('Assign agent',agentChoice),field('Tool',tool,state.tools[task.tool]?.description)),
@@ -440,6 +442,12 @@ export function mountOrchestration(root,{openSettings}){
       const scope=select([['','Global assignment · no documents'],...state.projects.map(p=>[p.id,p.name])],task.input.project??'');
       scope.onchange=()=>{task.input.project=scope.value;};
       return [field('Prompt assignment · project knowledge goes to the configured model',scope)];
+    }
+    if(task.tool==='mcp'){
+      const server=select([['','Choose service'],['time','Time · UTC'],['filesystem','Read approved source'],['memory','Read isolated graph']],task.input.server??'');
+      server.onchange=()=>{task.input.server=server.value;delete task.input.path;render();};
+      const project=select([['','Choose project'],...state.projects.map(p=>[p.id,p.name])],task.input.project??'');
+      return [field('MCP tool',server),inputField('Working project','project',project),...(task.input.server==='filesystem'?[inputField('Source path','path',input(task.input.path))]:[])];
     }
     if(task.tool==='project'||task.tool==='file'){
       const project=select([['','Choose working project'],...state.projects.map(item=>[item.id,item.name])],task.input.project??'');

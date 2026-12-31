@@ -13,6 +13,15 @@ export function sharedText(value){
 }
 
 export function toolInput(tool,body){
+  if(tool==='mcp'){
+    if(typeof body.project!=='string'||!projectId.test(body.project)||!['time','filesystem','memory'].includes(body.server)||
+      Object.keys(body).some(k=>!['server','project','path'].includes(k)))throw rejected('Choose an approved MCP server and project.');
+    if(body.server==='filesystem'){
+      if(typeof body.path!=='string'||!/^([a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(js|ts|jsx|tsx|css|html|md|py)$/.test(body.path)||/secret|credential|token|password|private|config/i.test(body.path))throw rejected('Choose a non-sensitive source path.');
+      return {server:body.server,project:body.project,path:requireEditable(body.path)};
+    }
+    return {server:body.server,project:body.project};
+  }
   if(tool==='project'||tool==='file'){
     if(typeof body.project!=='string'||!projectId.test(body.project))throw rejected('Choose a working project.');
     return {project:body.project,...(tool==='file'?{path:requireEditable(body.path)}:{})};
@@ -30,8 +39,9 @@ export function toolInput(tool,body){
   return {};
 }
 
-export function taskTools({library,settings,sourceControl,runAutomation,build}){
+export function taskTools({mcp,library,settings,sourceControl,runAutomation,build}){
   return {
+    mcp:ctx=>mcp.run(ctx),
     async model({agent,task,context,signal,onUsage}){
       const selection=task.attempt>1&&agent.fallback?agent.fallback:agent.model;
       let assigned;
