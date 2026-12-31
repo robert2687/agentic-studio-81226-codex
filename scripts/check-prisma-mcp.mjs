@@ -1,6 +1,6 @@
 import {chromium} from 'playwright';
 import {spawn} from 'node:child_process';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createInterface} from 'node:readline';
@@ -13,7 +13,8 @@ const password=crypto.randomUUID();
 const dir=await mkdtemp(join(tmpdir(),'studio-mcp-manager-'));
 const settings=createSettings(':memory:');
 const source=await createSourceControl({dir,settings,buildFiles:()=>null});
-await source.createStarter('Hosted test',{'index.js':'export const value = 42;'});
+const readme=await readFile(new URL('../README.md',import.meta.url),'utf8');
+await source.createStarter('Hosted test',{'README.md':readme});
 source.close();settings.close();
 const server=spawn(process.execPath,['server.mjs'],{env:{STUDIO_PUBLIC_HOST:'test.fra.prisma.build',STUDIO_BIND:'127.0.0.1',STUDIO_SETTINGS_PASSWORD:password,PATH:process.env.PATH,HOME:dir,STUDIO_DATA_DIR:dir,PORT:'0'},stdio:['ignore','pipe','inherit']});
 let browser;
@@ -51,10 +52,10 @@ try{
   await button('Test Gateway').click();
   await panel.locator('.mcp-event').getByText('COMPLETED').first().waitFor();
   await panel.getByLabel('Agent and tool').selectOption({label:'Hosted reviewer · read_file'});
-  await panel.getByLabel('Project source path').fill('index.js');
+  await panel.getByLabel('Project source path').fill('README.md');
   await button('Run tool').click();
   await page.getByRole('button',{name:'Approve',exact:true}).click();
-  await page.getByText(/Untrusted MCP data.*value = 42/).first().waitFor();
+  await page.getByText('Untrusted MCP data · '+readme.slice(0,80)).first().waitFor();
   assert.deepEqual(errors,[]);
   console.log('Verified hosted agent creation, saved grants, UTC, approved file result and run routing.');
 }finally{

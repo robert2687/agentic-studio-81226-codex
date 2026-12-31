@@ -129,3 +129,24 @@ test('hosted SDK tools isolate grants, projects and approvals from Docker',async
    await assert.rejects(run('time'),/DENIED/);
  }finally{await router.close();}
 });
+
+test('approved documentation allows setup prose but rejects credential values before truncation',async()=>{
+ const state=new Map([['mcpHosted',config]]);
+ let content='Set OPENAI_API_KEY in the environment. Store passwords, tokens and credentials in a secret manager.';
+ const router=createMcp({workspaceGet:k=>state.get(k),workspacePut:(k,v)=>state.set(k,v),audit(){}},
+   ()=>({projectCatalog:()=>[{id}],editor:{read:async()=>content}}),()=>[agent],{local:false,hosted:true});
+ const run=()=>router.run({signal:AbortSignal.timeout(3000),task:{id,agent,run:id,
+   input:toolInput('mcp',{server:'filesystem',project:id,path:'README.md'}),approval:{decision:'approve'}}});
+ try{
+   assert.ok((await run()).text.endsWith(content));
+   const fake='syntheticExample'.repeat(3);
+   for(const example of ['password = short','my password is '+fake,'--token '+fake,'Cookie: session='+fake,'{"client_secret":"'+fake+'"}','**API key:** '+fake,
+     'STUDIO_CREDENTIAL_KEY='+fake,'Authorization: Basic '+fake,'Bearer '+fake,'github_pat_'+fake,
+     'sk-'+fake,'nvapi-'+fake,'AIza'+fake,'postgres://demo:example@localhost/db',
+     '-----BEGIN PRIVATE KEY-----','x'.repeat(21000)+'\nACCESS_TOKEN='+fake]){
+     content='Documentation\n'+example;
+     await assert.rejects(run(),/MCP FAILED/);
+   }
+   assert.ok(!JSON.stringify(state.get('mcpEvents')).includes(fake));
+ }finally{await router.close();}
+});

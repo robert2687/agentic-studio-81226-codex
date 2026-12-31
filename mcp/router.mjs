@@ -6,6 +6,7 @@ import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {containsCredential} from './credentials.mjs';
 import {sharedText} from '../orchestration/tools.mjs';
 
 export const catalog={
@@ -42,8 +43,6 @@ export function isolated(server,dir){
   ]}));
 }
 
-function containsCredential(text){return /bearer\s|gh[pousr]_|github_pat_|AIza|nvapi-|sk-|PRIVATE KEY/i.test(text);}
-
 export function createMcp(settings,source,agents,{local=true,hosted=false,counts}={}){
   if(local&&hosted)throw Error('Choose a single MCP runtime.');
   const available=local||hosted;
@@ -78,9 +77,11 @@ export function createMcp(settings,source,agents,{local=true,hosted=false,counts
       const stop=AbortSignal.any([signal,AbortSignal.timeout(timeout)]);
       let args={};
       async function approvedSource(){
-        const value=sharedText(await source().editor.read(project,path));
-        if(containsCredential(value)||/password|credential|secret|api[_-]?key|token|private key/i.test(value))throw Error();
-        return value;
+        const sourceText=await source().editor.read(project,path);
+        if(containsCredential(sourceText))throw Error();
+        // Keep the conservative source-code policy. Markdown may discuss credentials.
+        if(!/\.md$/i.test(path)&&/password|credential|secret|api[_-]?key|token|private key|bearer\s|gh[pousr]_|github_pat_|AIza|nvapi-|sk-/i.test(sourceText))throw Error();
+        return sharedText(sourceText);
       }
       if(hosted){
         const readers={
