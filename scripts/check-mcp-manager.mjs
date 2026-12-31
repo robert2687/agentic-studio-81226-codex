@@ -3,6 +3,7 @@ import {spawn} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createInterface} from 'node:readline';
 import {once} from 'node:events';
 import assert from 'node:assert/strict';
 
@@ -10,8 +11,13 @@ const dir=await mkdtemp(join(tmpdir(),'studio-mcp-manager-'));
 const server=spawn(process.execPath,['server.mjs'],{env:{PATH:process.env.PATH,HOME:process.env.STUDIO_MCP_TEST==='1'?process.env.HOME:dir,STUDIO_DATA_DIR:dir,PORT:'0'},stdio:['ignore','pipe','inherit']});
 let browser;
 try{
-  const [line]=await once(server.stdout,'data',{signal:AbortSignal.timeout(20000)});
-  const url=line.toString().match(/http:\/\/127\.0\.0\.1:\d+/)[0];
+  const lines=createInterface({input:server.stdout,signal:AbortSignal.timeout(20000)});
+  let url;
+  for await(const line of lines){
+    url=line.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
+    if(url)break;
+  }
+  assert.ok(url,'Studio exited or did not report its loopback URL within 20 seconds');
   browser=await chromium.launch({executablePath:process.env.STUDIO_TEST_CHROMIUM||undefined});
   const page=await browser.newPage();
   const errors=[];
