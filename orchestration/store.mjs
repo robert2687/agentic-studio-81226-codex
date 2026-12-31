@@ -374,7 +374,11 @@ export function createOrchestration(filename,{models,runners,pin=()=>({}),concur
     return db.prepare(`SELECT data FROM agent_tasks WHERE ? IS NULL OR json_extract(data,'$.input.project')=? OR json_extract(data,'$.input.release')=? ORDER BY status='RUNNING' DESC,rowid DESC LIMIT 100`)
       .all(project,project,release).map(decode).map(({agent,status,tool,run,started,finished,created})=>({id:agent.id,name:agent.name,status,tool,run,started,finished,created}));
   }
-  return {activity,overview,saveDefinition,clone,remove,start,detail,decide,cancel,close(){
+  function purgeMcp(project){
+    db.prepare(`UPDATE agent_tasks SET data=json_remove(data,'$.result')
+      WHERE json_extract(data,'$.tool')='mcp' AND json_extract(data,'$.input.project')=?`).run(project);
+  }
+  return {purgeMcp,activity,overview,saveDefinition,clone,remove,start,detail,decide,cancel,close(){
     closed=true;clearTimeout(retryTimer);
     for(const controller of controllers.values())controller.abort();
     db.close();

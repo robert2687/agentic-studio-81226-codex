@@ -8,7 +8,7 @@ The repository already had project validation, task scheduling, per-agent tools,
 
 ## 1. Connection
 
-mcp/client.mjs uses the official SDK and Ajv. One lazy gateway selects time only. MCP capabilities govern resource and prompt listing. Tool parameters are validated against the discovered input schema. There is no automatic call retry. A later request can reconnect. The idle grace period is one minute. Results are limited to 8,000 characters after decoding. The SDK can still buffer larger messages before truncation.
+mcp/client.mjs uses the official SDK and Ajv. A lazy gateway selects time only. Concurrent time calls use separate sessions. Agent calls wait for capacity within their task timeout and recheck permissions before starting. Settings probes fail fast when busy. MCP capabilities govern resource and prompt listing. Tool parameters are validated against the discovered input schema. There is no automatic call retry. A later request can reconnect. The idle grace period is one minute. Results are limited to 8,000 characters after decoding. The SDK can still buffer larger messages before truncation.
 
 ## 2. Agent permission matrix
 

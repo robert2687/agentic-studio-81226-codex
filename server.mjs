@@ -63,7 +63,9 @@ const profiles=workspaceSettings({get:settings.workspaceGet,put:settings.workspa
 await chmod(settingsFile,0o600);
 const audit=sqliteAuditSink(settings);
 const runAutomation=releaseWorkflows({findRun:id=>saved.get(id),checkRelease:inspectRelease,enforceWorkflow:settings.enforceWorkflow});
-const mcp=createMcp(settings,()=>sourceControl,()=>orchestration.overview().agents);
+const mcp=createMcp(settings,()=>sourceControl,()=>orchestration.overview().agents,{
+  local:!hostedDomain&&process.env.STUDIO_CONTAINER!=='1'&&isLoopback(process.env.STUDIO_BIND??'127.0.0.1')
+});
 const settingsApi=settingsRoutes(settings,send,readJsonObject,{runAutomation,mcp});
 const sourceControl=await createSourceControl({dir:fileURLToPath(dir),buildFiles:id=>{const run=saved.get(id);return run?.status==='completed'?run.files:null;},settings,runInfo:id=>saved.get(id),notify});
 const workspaceApi=workspaceRoutes({authorized:settingsApi.authorized,notifications,profiles,settings,sourceControl});
@@ -243,7 +245,7 @@ const server=http.createServer(async(req,res)=>{
       const [id,operation]=path.slice('/api/projects/'.length).split('/');
       const action=operation==='restore'&&req.method==='POST'?'restore':
         req.method==='DELETE'&&(operation==='permanent'||!operation)?operation??'trash':null;
-      if(action&&id)return send(res,200,await sourceControl.manageProject(id,{...await readJsonObject(req,{limit:4000}),action},{busy:projectBusy}));
+      if(action&&id)return send(res,200,await sourceControl.manageProject(id,{...await readJsonObject(req,{limit:4000}),action},{busy:projectBusy,purgeMcp:orchestration.purgeMcp}));
     }
     if(path.startsWith('/api/studio/')){
       requireSession(req,settingsApi.authorized,'Open Settings to unlock the Studio workspace.');

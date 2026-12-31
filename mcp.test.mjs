@@ -53,3 +53,40 @@ test('cancelled denials do not release an execution slot',async()=>{
  assert.throws(()=>validate({...config,servers:[['time']]}));
  await router.close();
 });
+test('concurrent calls wait for capacity, support cancellation and recheck grants',async()=>{
+ let release,started,reads=0,enabled=true;
+ const ready=new Promise(resolve=>{started=resolve;});
+ const pending=new Promise(resolve=>{release=resolve;});
+ const router=createMcp({workspaceGet:k=>k==='mcp'?config:null,workspacePut(){},audit(){}},
+   ()=>({projectCatalog:()=>[{id}],editor:{read(){reads++;started();return pending;}}}),()=>[{...agent,enabled}]);
+ const call=(signal=AbortSignal.timeout(3000))=>router.run({task:{input:{project:id,server:'filesystem',path:'x.js'},agent,approval:{decision:'approve'}},signal});
+ const first=assert.rejects(call(),/FAILED/);
+ await ready;
+ const second=assert.rejects(call(),/DENIED/);
+ const controller=new AbortController();
+ const cancelled=assert.rejects(call(controller.signal),{name:'AbortError'});
+ controller.abort();
+ enabled=false;
+ release('password');
+ await Promise.all([first,second,cancelled]);
+ assert.equal(reads,1);
+ assert.equal((await router.manage('GET')).active,0);
+ await router.close();
+});
+test('hosted deployments cannot use saved local grants or enable probes',async()=>{
+ const router=createMcp({workspaceGet:()=>config},()=>({}),()=>[agent],{local:false});
+ assert.equal((await router.manage('GET')).config.enabled,false);
+ for(const method of ['PUT','POST'])await assert.rejects(router.manage(method,config),/local Studio/);
+ await router.close();
+});
+test('inactive projects cannot expose files and stale configuration is rejected',async()=>{
+ let reads=0,saved=config;
+ const router=createMcp({workspaceGet:k=>k==='mcp'?saved:null,workspacePut(k,v){if(k==='mcp')saved=v;},audit(...args){assert.equal(typeof args[2],'number');}},
+   ()=>({projectCatalog:()=>[{id,archivedAt:'today'}],editor:{read(){reads++;}}}),()=>[agent]);
+ const input=toolInput('mcp',{project:id,server:'filesystem',path:'src/main.test.ts'});
+ await assert.rejects(router.run({task:{input,agent,approval:{decision:'approve'}},signal:AbortSignal.timeout(1000)}),/DENIED/);
+ assert.equal(reads,0);
+ await router.manage('PUT',config);
+ await assert.rejects(router.manage('PUT',config),/Refresh/);
+ await router.close();
+});

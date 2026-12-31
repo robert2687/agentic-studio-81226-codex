@@ -1,3 +1,5 @@
+import {EventEmitter,once} from 'node:events';
+import {randomUUID} from 'node:crypto';
 import {Session} from './client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
@@ -41,25 +43,31 @@ export function isolated(server,dir){
 
 function containsCredential(text){return /bearer\s|gh[pousr]_|github_pat_|AIza|nvapi-|sk-|PRIVATE KEY/i.test(text);}
 
-export function createMcp(settings,source,agents){
+export function createMcp(settings,source,agents,{local=true}={}){
   const gateway=new Session();
-  const config=()=>settings.workspaceGet('mcp')??defaults;
+  const config=()=>!local?defaults:settings.workspaceGet('mcp')??defaults;
   const sessions=new Set();
+  const slots=new EventEmitter();
   let active=0,timer,last='Idle',discovered=[];
   const history=()=>settings.workspaceGet('mcpEvents')?.items??[];
   function record(event){
     settings.workspacePut('mcpEvents',{items:[event,...history()].slice(0,50)});
-    settings.audit('mcp',event.execution+' '+event.tool,event.status);
+    settings.audit('mcp',event.execution+' '+event.tool+' '+event.status,({COMPLETED:200,DENIED:403,BUSY:429,CANCELLED:499})[event.status]??500);
   }
   async function close(){clearTimeout(timer);await Promise.all([gateway,...sessions].map(s=>s.close()));}
   async function execute({task,signal},probe=false){
+    // Wait before authorization so queued calls use current grants and project state.
+    while(!probe&&active>=config().limit){
+      await once(slots,'released',{signal});
+      signal.throwIfAborted();
+    }
     const c=config(),{server,project,path}=task.input;
     const permission=probe?'ALLOW':decision(c,agents().find(a=>a.id===task.agent.id),server);
     const start=Date.now(),event={agent:task.agent.id,project,workflow:task.run,execution:task.id,tool:server+'.'+catalog[server]?.[0],permission,status:'DENIED'};
     let client,dir,acquired=false;
     try{
       if(!c.enabled||!c.servers.includes(server)||permission==='DENY'||(permission==='REQUIRE_APPROVAL'&&task.approval?.decision!=='approve')||
-        (!probe&&!source().projectCatalog().some(p=>p.id===project&&!p.trashedAt)))throw Error();
+        (!probe&&!source().projectCatalog().some(p=>p.id===project&&!p.deletedAt&&!p.archivedAt&&!p.deletionStatus)))throw Error();
       if(active>=c.limit){event.status='BUSY';throw Error();}
       clearTimeout(timer);acquired=true;active++;event.status='FAILED';
       const timeout=c.timeout*1000;
@@ -96,17 +104,20 @@ export function createMcp(settings,source,agents){
     }finally{
       if(client&&client!==gateway){sessions.delete(client);await client.close();}
       if(dir)await rm(dir,{recursive:true,force:true}).catch(()=>{event.cleanupFailed=true;});
-      if(acquired)active--;
+      if(acquired){active--;slots.emit('released');}
       if(!active){clearTimeout(timer);timer=setTimeout(()=>{last='Idle';void close();},60000).unref();}
-      record({...event,duration:Date.now()-start,at:new Date().toISOString()});
+      try{record({...event,duration:Date.now()-start,at:new Date().toISOString()});}
+      catch{console.error('MCP audit storage unavailable.');}
     }
   }
   return {close,run:ctx=>execute(ctx),async manage(method,body){
+    if(!local&&method!=='GET')throw Error('MCP requires local Studio.');
     if(method==='PUT'){
+      if((body?.revision??0)!==(config().revision??0))throw Error('MCP settings changed. Refresh before saving.');
       if(active)throw Error('Wait for active tools to finish.');
-      settings.workspacePut('mcp',validate(body));await close();last='Idle';discovered=[];
+      settings.workspacePut('mcp',{...validate(body),revision:(config().revision??0)+1});await close();last='Idle';discovered=[];
     }
-    if(method==='POST')await execute({task:{input:{server:'time'},agent:{id:'settings'},id:'probe'},signal:new AbortController().signal},true);
-    return {config:config(),catalog,roles,last,active,discovered,history:history(),agents:agents().map(({id,name,routeRole})=>({id,name,routeRole}))};
+    if(method==='POST')await execute({task:{input:{server:'time'},agent:{id:'settings'},id:randomUUID()},signal:new AbortController().signal},true);
+    return {local,config:config(),catalog,roles,last,active,discovered,history:history(),agents:agents().map(({id,name,routeRole})=>({id,name,routeRole}))};
   }};
 }
