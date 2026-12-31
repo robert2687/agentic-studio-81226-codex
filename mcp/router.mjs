@@ -118,6 +118,8 @@ export function createMcp(settings,source,agents,{local=true}={}){
       settings.workspacePut('mcp',{...validate(body),revision:(config().revision??0)+1});await close();last='Idle';discovered=[];
     }
     if(method==='POST')await execute({task:{input:{server:'time'},agent:{id:'settings'},id:randomUUID()},signal:new AbortController().signal},true);
-    return {local,config:config(),catalog,roles,last,active,discovered,history:history(),agents:agents().map(({id,name,routeRole})=>({id,name,routeRole}))};
+    return {local,config:config(),catalog,roles,last,active,discovered,history:history(),agents:agents().map(({id,name,routeRole,enabled,tools})=>({
+      id,name,routeRole,access:!enabled?'disabled':tools.includes('mcp')?'eligible':'missing-tool'
+    }))};
   }};
 }

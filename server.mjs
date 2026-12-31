@@ -63,10 +63,10 @@ const profiles=workspaceSettings({get:settings.workspaceGet,put:settings.workspa
 await chmod(settingsFile,0o600);
 const audit=sqliteAuditSink(settings);
 const runAutomation=releaseWorkflows({findRun:id=>saved.get(id),checkRelease:inspectRelease,enforceWorkflow:settings.enforceWorkflow});
-const mcp=createMcp(settings,()=>sourceControl,()=>orchestration.overview().agents,{
+const mcp=createMcp(settings,()=>sourceControl,()=>orchestration.mcpAgents(),{
   local:!hostedDomain&&process.env.STUDIO_CONTAINER!=='1'&&isLoopback(process.env.STUDIO_BIND??'127.0.0.1')
 });
-const settingsApi=settingsRoutes(settings,send,readJsonObject,{runAutomation,mcp});
+const settingsApi=settingsRoutes(settings,send,readJsonObject,{runAutomation,mcp,mcpActivity:()=>orchestration.mcpActivity()});
 const sourceControl=await createSourceControl({dir:fileURLToPath(dir),buildFiles:id=>{const run=saved.get(id);return run?.status==='completed'?run.files:null;},settings,runInfo:id=>saved.get(id),notify});
 const workspaceApi=workspaceRoutes({authorized:settingsApi.authorized,notifications,profiles,settings,sourceControl});
 const editorApi=editorRoutes(sourceControl,{orchestration:()=>orchestration,quality:()=>quality,memory:(scope,documents)=>library.action({action:'preview',scope,documents,budget:8000}),authorized:settingsApi.authorized,send,readBody:readJsonObject});

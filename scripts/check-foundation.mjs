@@ -21,7 +21,7 @@ const originals=new Map();
 const schemas = new Map([
   ['settings.sqlite', 3],
   ['github.sqlite', 4],
-  ['agents.sqlite', 1],
+  ['agents.sqlite', 2],
   ['quality.sqlite', 1],
   ['notifications.sqlite', 1],
   ['command.sqlite', 1],
@@ -304,6 +304,7 @@ try{
     const db=new DatabaseSync(join(working,name),{readOnly:true});
     try{
       db.exec('PRAGMA busy_timeout=5000');
+      if(name==='agents.sqlite')assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='agent_tasks_live'").get());
       assert.equal(db.prepare('PRAGMA user_version').get().user_version,version,name+' schema version');
       assert.equal(db.prepare('PRAGMA quick_check(1)').get().quick_check,'ok',name+' integrity');
     }finally{db.close();}

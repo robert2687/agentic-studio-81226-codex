@@ -516,3 +516,15 @@ body[data-workspace-density=spacious] .stage{min-height:68px}
 .clone-dialog dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px}
 .clone-dialog dd{margin:0;overflow-wrap:anywhere}
 .clone-progress{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+
+.mcp-manager .mcp-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:10px}
+.mcp-metrics>div{display:grid;gap:6px;padding:12px;border:1px solid var(--border);background:var(--panel);border-radius:12px}
+.mcp-metrics small,.mcp-event small{color:var(--muted)}
+.mcp-manager :is(a,summary){color:var(--text);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.mcp-manager :is(.settings-actions,.config-field,.mcp-event,.mcp-metrics){overflow-wrap:anywhere;min-width:0}
+.mcp-manager .config-field:has(input[type=checkbox]){grid-template-columns:20px 1fr;align-items:center}
+.mcp-manager input[type=checkbox]{grid-area:1/1;margin:0}
+.mcp-manager .config-field:has(input[type=checkbox]) small{grid-column:2}
+.mcp-manager details[open] summary{margin-bottom:12px}
+.mcp-event{border-top:1px solid var(--border);margin-top:12px;padding-bottom:6px}
+.mcp-event a{display:inline-block;margin-left:10px;font-size:.85rem}

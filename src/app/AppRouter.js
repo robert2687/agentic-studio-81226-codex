@@ -3,7 +3,7 @@ export const routeNames={
   orchestration:'Agent Orchestration',workflows:'Workflows',technical:'Technical Studio',quality:'Testing & Debugging',
   command:'Command Center',library:'Prompt Library',settings:'Settings'
 };
-export const settingsRoutes=['general','appearance','workspace','providers','models','agents','routing','runtime','usage','security','notifications','automation','backup','diagnostics'];
+export const settingsRoutes=['mcp','general','appearance','workspace','providers','models','agents','routing','runtime','usage','security','notifications','automation','backup','diagnostics'];
 export const projectId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 
 export function resolveRoute(fragment){

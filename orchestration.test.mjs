@@ -203,6 +203,10 @@ test('MCP file reads require independent approval and cannot hand off tool data'
   const run=launch(studio,[read('one'),read('two')]);
   const waiting=await waitFor(studio,run.id,r=>r.tasks.every(t=>t.status==='WAITING_APPROVAL'));
   assert.deepEqual(calls,[]);
+  const activity=studio.mcpActivity();
+  assert.equal(activity.length,2);
+  assert.ok(activity.every(t=>t.status==='WAITING_APPROVAL'&&t.run===run.id&&t.server==='filesystem'));
+  assert.doesNotMatch(JSON.stringify(activity),/index\.js|instructions|description|context/);
   for(const entry of waiting.tasks)studio.decide(run.id,entry.id,{decision:entry.key==='one'?'approve':'reject'});
   await waitFor(studio,run.id,complete);
   assert.deepEqual(calls,['one']);
