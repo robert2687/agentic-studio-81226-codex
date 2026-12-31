@@ -4,7 +4,7 @@ import { githubSettings } from './github.js';
 import { appearance, appearanceDefaults, saveAppearance, validateAppearance } from './appearance.js';
 
 const sections={
-  mcp:['MCP','Docker tools and agent access'],
+  mcp:['MCP Manager','Docker Gateway, tool permissions and activity'],
   overview:['General','Configure defaults for new builds'],
   providers:['AI Providers','Manage endpoints and credentials'],
   models:['Model Registry','Configure and test available models'],
@@ -22,7 +22,7 @@ const sections={
   diagnostics:['Diagnostics','Inspect the runtime and settings database']
 };
 const settingsIndex={
-  mcp:['Gateway','Tool permissions','Execution history'],
+  mcp:['Gateway','Servers','Tool permissions','Pending approvals','Execution history'],
   overview:['Build type','Build mode','Default model','Temperature','Top P','Maximum output tokens','Request timeout','Retry attempts','Streaming'],
   providers:['Add Provider','Provider name','Provider type','API base URL','API key','Organization ID','Project ID','Connection timeout','Custom headers','Test Connection'],
   models:['Add Custom Model','Model identifier','Model capabilities','Context window','Input cost per million tokens','Output cost per million tokens','API endpoint override'],
@@ -524,7 +524,8 @@ export function mountSettings(root,onChanged,workspace,integration={}){
         }}),'Budgets saved.'),'primary')))];
   }
   function mcp(){
-    const body=node('div','Loading MCP settings…');
+    const body=node('div','Loading MCP settings…','mcp-manager');
+    let generation=0;
     async function load(method='GET',value){
       try{
         const {local,config,catalog,roles,last,active,agents,history,discovered}=await request('/mcp',method,value);
@@ -533,28 +534,43 @@ export function mountSettings(root,onChanged,workspace,integration={}){
         Object.assign(timeout,{min:5,max:120,step:1,required:true});
         Object.assign(limit,{min:1,max:3,step:1,required:true});
         const servers=[],grants=[],serverFields=[],agentFields=[];
+        const blocked=node('details');
+        blocked.append(node('summary','Restricted servers · '+Object.values(catalog).filter(items=>!items.length).length));
         for(const [id,names] of Object.entries(catalog)){
           const control=check(config.servers.includes(id));
           control.disabled=!names.length;
-          serverFields.push(label(id,control,names.join(', ')||'Blocked by isolation policy'));
+          if(names.length)serverFields.push(label(id,control,names.join(', ')));
+          else blocked.append(label(id,control,'Blocked by isolation policy'));
           servers.push([id,control]);
         }
         for(const agent of agents){
+          const fields=[];
           for(const server of roles[agent.routeRole]??[]){
             const control=check(config.agents[agent.id]?.includes(server));
             grants.push([agent.id,server,control]);
-            agentFields.push(label(agent.name+' · '+server,control,server==='time'?'Allow':server==='memory'?'Approval required · empty temporary graph':'Require approval'));
+            fields.push(label(server,control,server==='time'?'Allow':server==='memory'?'Approval required · empty temporary graph':'Require approval'));
+          }
+          if(fields.length){
+            const entry=node('details');
+            const edit=node('a','Configure agent');
+            edit.href='#orchestration/agents/'+agent.id;
+            entry.append(node('summary',agent.name+' · '+agent.routeRole),edit,...fields);
+            agentFields.push(entry);
           }
         }
-        const refresh=button('Refresh',()=>submit('GET'));
+        const refresh=button('Refresh',()=>{
+          if(!dirty||confirm('Reload saved settings and discard unsaved MCP edits?'))return submit('GET');
+        });
         async function submit(method,data){
           const disabled=test.disabled;
+          for(const panel of [controls,catalogCard,access])panel.inert=true;
           save.disabled=test.disabled=refresh.disabled=true;
           body.setAttribute('aria-busy','true');
           try{await load(method,data);}finally{
             body.removeAttribute('aria-busy');
             save.disabled=refresh.disabled=false;
             test.disabled=disabled;
+            for(const panel of [controls,catalogCard,access])panel.inert=false;
           }
         }
         const save=button('Save MCP settings',()=>{
@@ -565,11 +581,85 @@ export function mountSettings(root,onChanged,workspace,integration={}){
           return submit('PUT',{revision:config.revision??0,enabled:enabled.checked,timeout:Number(timeout.value),limit:Number(limit.value),servers:selected,agents:permissions});
         },'primary');
         const test=button('Test Gateway',()=>submit('POST',{}));test.disabled=!config.enabled||!config.servers.includes('time');
-        body.replaceChildren(card('Docker MCP Gateway',last+' · '+active+' running · Discovered tools '+(discovered.join(', ')||'none'),
-          fieldGrid(label('Enable MCP',enabled),label('Timeout (5–120 seconds)',timeout),label('Concurrent calls (1–3)',limit)),row(save,test,refresh)),
-          card('Servers','Time uses the Gateway. File reads share one reviewed file. Memory starts empty for each call.',fieldGrid(...serverFields)),
-          card('Agent access','Also enable MCP tool in the agent editor. Review pending approvals in Orchestration.',fieldGrid(...agentFields)),
-          card('Execution history','Last 50 requests',...history.map(e=>node('p',e.at+' · '+(agents.find(a=>a.id===e.agent)?.name??e.agent)+' · '+e.tool+' · '+e.permission+' · '+e.status+' · '+e.duration+' ms'))));
+        const token=++generation;
+        const metrics=node('div',undefined,'mcp-metrics'),notice=node('p','','config-description');
+        notice.setAttribute('role','status');
+        const live=node('div'),logs=node('div'),diagnostics=node('p','','config-description');
+        const filter=options([['all','All executions'],['issues','Failures and denials'],['success','Completed']]);
+        filter.setAttribute('aria-label','Filter MCP history');
+        const names=new Map(agents.map(a=>[a.id,a.name]));
+        const agentName=id=>id==='settings'?'Gateway test':names.get(id)??'Former agent';
+        const runLink=(id,title)=>{
+          const link=node('a',title);
+          link.href='#orchestration/runs/'+id;
+          return link;
+        };
+        let dirty=false,previous='';
+        function updateControls(){
+          for(const [,server,control] of grants)control.disabled=!servers.find(([id])=>id===server)[1].checked;
+          test.disabled=dirty||!config.enabled||!config.servers.includes('time');
+          notice.textContent=dirty?'Unsaved changes. Save before testing.':test.disabled?'Enable MCP and the time server, then save to test the Gateway.':'';
+        }
+        function render(data){
+          const {tasks,history,active,last,discovered}=data;
+          const pending=tasks.filter(t=>t.status==='WAITING_APPROVAL').length;
+          const metric=(title,value)=>{
+            const cell=node('div');cell.append(node('small',title),node('strong',value));return cell;
+          };
+          metrics.replaceChildren(metric('MCP runtime',config.enabled?last:'Disabled'),metric('Active calls',active+' / '+config.limit),
+            metric('Enabled servers',config.servers.length+' / '+Object.keys(catalog).length),metric('Pending approvals',String(pending)));
+          const probe=history.find(e=>e.agent==='settings');
+          const gateway=!config.servers.includes('time')||!config.enabled?'Disabled':probe?probe.status+' · '+date(probe.at):'Not tested';
+          diagnostics.textContent='Gateway test · '+gateway+' · '+(last==='Unavailable'?'Check Docker Desktop, Gateway availability and local images. Review the timeout and server grants.':
+            'Discovered this session · '+(discovered.join(', ')||'No tools yet'));
+          if(data.revision!==(config.revision??0))notice.textContent='Saved settings changed. Refresh before editing.';
+          const signature=JSON.stringify([tasks,history,filter.value]);
+          if(previous===signature)return;
+          previous=signature;
+          live.replaceChildren(...tasks.map(t=>row(node('strong',agentName(t.agent)),node('span',t.server+' · '+t.status+' · '+date(t.started??t.created)),
+            runLink(t.run,t.status==='WAITING_APPROVAL'?'Review approval':'Inspect run'))));
+          if(!tasks.length)live.append(node('p','No active tasks or pending approvals.','config-description'));
+          const entries=history.filter(e=>filter.value==='all'||(filter.value==='success'?e.status==='COMPLETED':e.status!=='COMPLETED'));
+          logs.replaceChildren(...entries.map(e=>{
+            const status=node('span',e.status,'config-badge');
+            status.dataset.status=e.status==='COMPLETED'?'connected':'unavailable';
+            const item=node('div',undefined,'mcp-event');
+            item.append(row(status,node('strong',agentName(e.agent)),node('code',e.tool),node('span',e.duration+' ms')),
+              node('small',date(e.at)+' · '+e.permission+(e.cleanupFailed?' · Cleanup failed':'')));
+            if(e.workflow)item.append(runLink(e.workflow,'Inspect run'));
+            return item;
+          }));
+          if(!entries.length)logs.append(node('p','No matching executions.','config-description'));
+        }
+        let snapshot={tasks:[],history,active,last,discovered,revision:config.revision??0};
+        filter.onchange=()=>render(snapshot);
+        const controls=card('Docker MCP Gateway','On demand · 60 s idle shutdown · 1 CPU and 256 MB per tool',
+          fieldGrid(label('Enable MCP',enabled),label('Timeout (5–120 seconds)',timeout),label('Concurrent calls (1–3)',limit)),
+          row(save,test,refresh),notice,diagnostics);
+        const access=card('Agent access','Enable the MCP tool in Orchestration as well. Disabled server grants are removed on save.',
+          agentFields.length?fieldGrid(...agentFields):node('p','No eligible agents. Create an agent in Orchestration.'));
+        const manage=node('a','Open Orchestration');manage.href='#orchestration';access.append(manage);
+        const catalogCard=card('Servers','Time uses the Gateway. File reads share one reviewed file. Memory starts empty for each call.',fieldGrid(...serverFields),blocked);
+        for(const panel of [controls,catalogCard,access])panel.oninput=()=>{dirty=true;updateControls();};
+        body.replaceChildren(metrics,controls,card('Live activity','Review and decide on requests in Orchestration.',live),
+          catalogCard,access,card('Execution history','Last 50 requests. Source content stays out of this log.',filter,logs));
+        updateControls();
+        render(snapshot);
+        async function poll(){
+          if(token!==generation||!body.isConnected||section!=='mcp')return;
+          if(!document.hidden&&body.getClientRects().length){
+            try{
+              const next=await request('/mcp/activity');
+              if(token!==generation||!body.isConnected)return;
+              snapshot=next;render(next);
+            }catch(error){
+              diagnostics.textContent='Activity unavailable. Refresh to reconnect.';
+              if(error.status===401)return;
+            }
+          }
+          setTimeout(poll,5000);
+        }
+        void poll();
         if(method!=='GET')notify(method==='PUT'?'MCP settings saved.':'Gateway test completed.');
       }catch(error){
         if(method!=='GET')return notify(error.message||'MCP request failed. Check permissions and Docker.',true);

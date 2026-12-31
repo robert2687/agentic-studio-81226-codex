@@ -202,8 +202,12 @@ export function createOrchestration(filename,{models,runners,pin=()=>({}),concur
     })),usage:runUsage.all(id)};
   }
 
+  const definitions=db.prepare('SELECT data FROM agent_definitions ORDER BY rowid');
+  function mcpAgents(){
+    return definitions.all().map(decode).map(({id,name,enabled,routeRole,tools})=>({id,name,enabled,routeRole,tools}));
+  }
   function overview(){
-    const table=db.prepare('SELECT data FROM agent_definitions ORDER BY rowid').all().map(decode);
+    const table=definitions.all().map(decode);
     const active=liveTasks.all().map(decode);
     return {agents:table.map(item=>({...item,status:['RUNNING','WAITING_APPROVAL','QUEUED'].find(status=>active.some(task=>task.agent.id===item.id&&task.status===status))??'IDLE'})),
       models:models(),templates,tools:toolCatalog,permissions:preferences,counts:Object.fromEntries(counts.all().map(row=>[row.status,row.count])),
@@ -378,7 +382,14 @@ export function createOrchestration(filename,{models,runners,pin=()=>({}),concur
     db.prepare(`UPDATE agent_tasks SET data=json_remove(data,'$.result')
       WHERE json_extract(data,'$.tool')='mcp' AND json_extract(data,'$.input.project')=?`).run(project);
   }
-  return {purgeMcp,activity,overview,saveDefinition,clone,remove,start,detail,decide,cancel,close(){
+  // Never send task inputs, source, model context or instructions to the manager.
+  function mcpActivity(){
+    return liveTasks.all().map(decode).filter(task=>task.tool==='mcp')
+      .map(({id,run,agent,input,status,started,created})=>({
+        id,run,agent:agent.id,server:input.server,status,started,created
+      }));
+  }
+  return {mcpAgents,mcpActivity,purgeMcp,activity,overview,saveDefinition,clone,remove,start,detail,decide,cancel,close(){
     closed=true;clearTimeout(retryTimer);
     for(const controller of controllers.values())controller.abort();
     db.close();

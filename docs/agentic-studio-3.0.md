@@ -1,4 +1,4 @@
-# Agentic Studio 3.0 · First increment
+# agentic-studio-81226-codex · First increment
 
 ## Phase 0 · Audit
 

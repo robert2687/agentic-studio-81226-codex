@@ -1,5 +1,13 @@
 # Local MCP integration
 
+## MCP Manager
+
+Open Settings → Advanced → MCP Manager or use `#settings/mcp` on local Studio. Enable MCP and time, save, then test the Gateway. The test checks UTC time only. Discovered tools reflect successful connections during this session. Hosted and container deployments show a local-only notice.
+
+Expand an agent under Agent access to assign enabled servers. Configure agent opens the matching agent definition, where the agent and its MCP tool must also be enabled. File and temporary memory reads require a separate approval for every task. Follow Review approval to inspect the request in Orchestration. The manager refreshes activity every five seconds while visible and shows the latest 50 audit entries without source text.
+
+Run `node scripts/check-mcp-manager.mjs` with Playwright Chromium or set `STUDIO_TEST_CHROMIUM` to a Chromium executable. Set `STUDIO_MCP_TEST=1` for the live Docker clock check.
+
 ## 0. Audit and scope
 
 The Intel macOS checkout at f927544 used Node 22.23.4. Docker Desktop reported Engine 28.5.1 and MCP Toolkit v0.24.0. The CLI advertised stdio by default and optional TCP. Only stdio was exercised. The existing Git container was created with a read-only /workspace mount. This can still disclose ignored files and previous commits. Studio never attaches it.

@@ -1,4 +1,4 @@
-# Agentic Studio 3.0 shell and dashboard
+# agentic-studio-81226-codex shell and dashboard
 
 ## Architecture
 
