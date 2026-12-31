@@ -46,5 +46,10 @@
   "devDependencies": {
     "playwright": "^1.55.1",
     "wrangler": "^4.176.2"
+  },
+  "overrides": {
+    "miniflare": {
+      "ws": "8.23.4"
+    }
   }
 }
