@@ -1,0 +1,108 @@
+import {Session} from './client.mjs';
+import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {sharedText} from '../orchestration/tools.mjs';
+
+export const catalog={
+  time:['get_current_time'],filesystem:['read_file'],memory:['read_graph'],
+  git:[],github:[],dockerhub:[],duckduckgo:[],fetch:[],grafana:[],kubernetes:[],markitdown:[],'mcp-api-gateway':[],playwright:[],sentry:[]
+};
+export const defaults={enabled:false,servers:[],timeout:90,limit:1,agents:{}};
+const roles={planning:['memory','time'],coding:['filesystem','time'],design:['filesystem','time'],review:['filesystem','time'],testing:['filesystem','time'],research:['memory','time'],deployment:['time']};
+export function validate(data){
+  if(typeof data?.enabled!=='boolean'||!Number.isInteger(data.limit)||data.limit<1||data.limit>3||
+    !Number.isInteger(data.timeout)||data.timeout<5||data.timeout>120||!Array.isArray(data.servers)||
+    data.servers.some(s=>!Object.hasOwn(catalog,s)||!catalog[s].length))throw Error('Invalid MCP limits or servers.');
+  const agents={};
+  for(const [id,list] of Object.entries(data.agents??{})){
+    if(!/^[a-f0-9-]{36}$/.test(id)||!Array.isArray(list)||list.some(s=>!data.servers.includes(s)))throw Error('Invalid MCP assignment.');
+    agents[id]=list;
+  }
+  return {enabled:data.enabled,servers:data.servers,agents,timeout:data.timeout,limit:data.limit};
+}
+export function decision(config,agent,server){
+  if(!config.enabled||!agent?.enabled||!agent.tools.includes('mcp')||!config.servers.includes(server)||
+    !config.agents[agent.id]?.includes(server)||!roles[agent.routeRole]?.includes(server))return 'DENY';
+  return server==='time'?'ALLOW':'REQUIRE_APPROVAL';
+}
+
+export function isolated(server,dir){
+  if(!['filesystem','memory'].includes(server))throw Error('Denied MCP server.');
+  const file=server==='filesystem';
+  return new Session(()=>new StdioClientTransport({command:'docker',stderr:'ignore',args:[
+    'run','--rm','--pull=never','-i','--init','--network=none','--cap-drop=ALL','--security-opt=no-new-privileges',
+    '--memory=256m','--cpus=1','--pids-limit=64','--read-only','--tmpfs','/tmp:rw,noexec,size=16m',
+    ...(file?['--mount','type=bind,source='+dir+',target=/workspace,readonly','mcp/filesystem@sha256:35fcf0217ca0d5bf7b0a5bd68fb3b89e08174676c0e0b4f431604512cf7b3f67','/workspace']:
+      ['-e','MEMORY_FILE_PATH=/tmp/memory.jsonl','mcp/memory@sha256:db0c2db07a44b6797eba7a832b1bda142ffc899588aae82c92780cbb2252407f'])
+  ]}));
+}
+
+export function createMcp(settings,source,agents){
+  const gateway=new Session();
+  const config=()=>settings.workspaceGet('mcp')??defaults;
+  const sessions=new Set();
+  let active=0,timer,last='Idle',discovered=[];
+  const history=()=>settings.workspaceGet('mcpEvents')?.items??[];
+  function record(event){
+    settings.workspacePut('mcpEvents',{items:[event,...history()].slice(0,50)});
+    settings.audit('mcp',event.execution+' '+event.tool,event.status);
+  }
+  async function close(){clearTimeout(timer);await Promise.all([gateway,...sessions].map(s=>s.close()));}
+  async function execute({task,signal},probe=false){
+    const c=config(),{server,project,path}=task.input;
+    const permission=probe?'ALLOW':decision(c,agents().find(a=>a.id===task.agent.id),server);
+    const start=Date.now(),event={agent:task.agent.id,project,workflow:task.run,execution:task.id,tool:server+'.'+catalog[server]?.[0],permission,status:'DENIED'};
+    let client,dir;
+    try{
+      if(!c.enabled||!c.servers.includes(server)||permission==='DENY'||(permission==='REQUIRE_APPROVAL'&&task.approval?.decision!=='approve')||
+        (!probe&&!source().projectCatalog().some(p=>p.id===project&&!p.trashedAt)))throw Error();
+      if(active>=c.limit){event.status='BUSY';throw Error();}
+      active++;event.status='FAILED';
+      const timeout=c.timeout*1000;
+      const stop=AbortSignal.any([signal,AbortSignal.timeout(timeout)]);
+      let args={};
+      if(server==='time'){
+        clearTimeout(timer);client=gateway;args={timezone:'UTC'};
+      }else{
+        dir=await mkdtemp(join(tmpdir(),'studio-mcp-'));
+        if(server==='filesystem'){
+          const value=sharedText(await source().editor.read(project,path));
+          if(/password|credential|secret|api[_-]?key|token|private key/i.test(value))throw Error();
+          await writeFile(join(dir,'source.txt'),value,{mode:0o444});
+          args={path:'/workspace/source.txt'};
+        }
+        client=isolated(server,dir);sessions.add(client);
+      }
+      stop.throwIfAborted();
+      const info=await client.connect(stop,timeout);
+      const name=catalog[server][0];
+      if(!info.tools.includes(name))throw Error();
+      discovered=[...new Set([...discovered,server+'.'+name])];
+      const result=await client.invoke(name,args,stop,timeout);
+      const text=sharedText(result);
+      if(/bearer\s|gh[pousr]_|github_pat_|AIza|nvapi-|sk-|PRIVATE KEY/i.test(text))throw Error();
+      event.status='COMPLETED';last='Connected';
+      return {text:'Untrusted MCP data · '+text,project};
+    }catch{
+      if(event.status==='FAILED'){last='Unavailable';if(client===gateway)await gateway.close();}
+      if(signal.aborted)event.status='CANCELLED';
+      throw Error('MCP '+event.status+'. Check assignments, tool availability and Docker.');
+    }finally{
+      if(client&&client!==gateway){sessions.delete(client);await client.close();}
+      if(dir)await rm(dir,{recursive:true,force:true});
+      if(!['DENIED','BUSY'].includes(event.status))active--;
+      if(!active){clearTimeout(timer);timer=setTimeout(()=>{last='Idle';void close();},60000).unref();}
+      record({...event,duration:Date.now()-start,at:new Date().toISOString()});
+    }
+  }
+  return {close,run:ctx=>execute(ctx),async manage(method,body){
+    if(method==='PUT'){
+      if(active)throw Error('Wait for active tools to finish.');
+      settings.workspacePut('mcp',validate(body));await close();last='Idle';discovered=[];
+    }
+    if(method==='POST')await execute({task:{input:{server:'time'},agent:{id:'settings'},id:'probe'},signal:new AbortController().signal},true);
+    return {config:config(),catalog,roles,last,active,discovered,history:history(),agents:agents().map(({id,name,routeRole})=>({id,name,routeRole}))};
+  }};
+}

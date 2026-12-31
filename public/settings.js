@@ -4,6 +4,7 @@ import { githubSettings } from './github.js';
 import { appearance, appearanceDefaults, saveAppearance, validateAppearance } from './appearance.js';
 
 const sections={
+  mcp:['MCP','Docker tools and agent access'],
   overview:['General','Configure defaults for new builds'],
   providers:['AI Providers','Manage endpoints and credentials'],
   models:['Model Registry','Configure and test available models'],
@@ -21,6 +22,7 @@ const sections={
   diagnostics:['Diagnostics','Inspect the runtime and settings database']
 };
 const settingsIndex={
+  mcp:['Gateway','Tool permissions','Execution history'],
   overview:['Build type','Build mode','Default model','Temperature','Top P','Maximum output tokens','Request timeout','Retry attempts','Streaming'],
   providers:['Add Provider','Provider name','Provider type','API base URL','API key','Organization ID','Project ID','Connection timeout','Custom headers','Test Connection'],
   models:['Add Custom Model','Model identifier','Model capabilities','Context window','Input cost per million tokens','Output cost per million tokens','API endpoint override'],
@@ -521,6 +523,44 @@ export function mountSettings(root,onChanged,workspace,integration={}){
           daily:num(daily),monthly:num(monthly),threshold:num(threshold),enforce:enforce.checked,agents:Object.fromEntries(agents.map(([role,,control])=>[role,num(control)]))
         }}),'Budgets saved.'),'primary')))];
   }
+  function mcp(){
+    const body=node('div','Loading MCP settings…');
+    async function load(method='GET',value){
+      try{
+        const {config,catalog,roles,last,active,agents,history,discovered}=await request('/mcp',method,value);
+        const enabled=check(config.enabled),timeout=input(config.timeout,'number'),limit=input(config.limit,'number');
+        const servers=[],grants=[],serverFields=[],agentFields=[];
+        for(const [id,names] of Object.entries(catalog)){
+          const control=check(config.servers.includes(id));
+          control.disabled=!names.length;
+          serverFields.push(label(id,control,names.join(', ')||'Blocked by isolation policy'));
+          servers.push([id,control]);
+        }
+        for(const agent of agents){
+          for(const server of roles[agent.routeRole]??[]){
+            const control=check(config.agents[agent.id]?.includes(server));
+            grants.push([agent.id,server,control]);
+            agentFields.push(label(agent.name+' · '+server,control,server==='time'?'Allow':'Require approval'));
+          }
+        }
+        const save=button('Save MCP settings',()=>{
+          const selected=servers.filter(([,c])=>c.checked&&!c.disabled).map(([id])=>id);
+          const permissions={};
+          for(const [id,server,c] of grants)if(c.checked&&selected.includes(server))(permissions[id]??=[]).push(server);
+          return load('PUT',{enabled:enabled.checked,timeout:Number(timeout.value),limit:Number(limit.value),servers:selected,agents:permissions});
+        },'primary');
+        const test=button('Test Gateway',()=>load('POST',{}));test.disabled=!config.enabled||!config.servers.includes('time');
+        body.replaceChildren(card('Docker MCP Gateway',last+' · '+active+' running · Discovered tools '+(discovered.join(', ')||'none'),
+          fieldGrid(label('Enable MCP',enabled),label('Timeout (5–120 seconds)',timeout),label('Concurrent calls (1–3)',limit)),row(save,test,button('Refresh',()=>load()))),
+          card('Servers','Time uses the Gateway. File reads share one reviewed file. Memory starts empty for each call.',fieldGrid(...serverFields)),
+          card('Agent access','Also enable MCP tool in the agent editor. Review pending approvals in Orchestration.',fieldGrid(...agentFields)),
+          card('Execution history','Last 50 requests',...history.map(e=>node('p',e.at+' · '+(agents.find(a=>a.id===e.agent)?.name??e.agent)+' · '+e.tool+' · '+e.permission+' · '+e.status+' · '+e.duration+' ms'))));
+        if(method!=='GET')notify(method==='PUT'?'MCP settings saved.':'Gateway test completed.');
+      }catch{body.replaceChildren(card('MCP unavailable','Check Docker, server permissions and limits.',button('Retry',()=>load())));}
+    }
+    void load();
+    return [body];
+  }
   function integrations(){
     const area=node('div');
     githubSettings(area,{...integration,notice:integration.notice,initialSection:integration.githubView?.tab??integration.githubSection,initialProject:integration.githubView?.project,editImport:integration.githubView?.editImport});
@@ -782,7 +822,7 @@ export function mountSettings(root,onChanged,workspace,integration={}){
     return [card('Runtime health','Inspect the running Studio server and check the SQLite settings database.',output,
       row(button('Refresh diagnostics',load),button('Test provider connections',()=>openSection('providers','Test Connection')))),auditCard()];
   }
-  const panels={overview:general,notifications:()=>integration.notificationPreferencesPanel?[integration.notificationPreferencesPanel()]:[],providers,models,agents,routing,security,usage,runtime,integrations,workspace:workspacePanel,appearance:appearancePanel,automation,backup,diagnostics};
+  const panels={mcp,overview:general,notifications:()=>integration.notificationPreferencesPanel?[integration.notificationPreferencesPanel()]:[],providers,models,agents,routing,security,usage,runtime,integrations,workspace:workspacePanel,appearance:appearancePanel,automation,backup,diagnostics};
   function render(){
     if(!panels[section])section='overview';
     const destination=key=>{
@@ -791,7 +831,7 @@ export function mountSettings(root,onChanged,workspace,integration={}){
       return item;
     };
     const advanced=node('details',undefined,'settings-advanced');
-    const extra=['routing','usage','runtime','integrations','automation','notifications','security','backup','diagnostics'];
+    const extra=['mcp','routing','usage','runtime','integrations','automation','notifications','security','backup','diagnostics'];
     advanced.open=extra.includes(section);
     advanced.append(node('summary','Advanced'),...extra.map(destination));
     nav.replaceChildren(...['overview','providers','models','agents','workspace','appearance'].map(destination),advanced);

@@ -193,3 +193,19 @@ test('a configured deadline records a timeout even when a tool is slow to stop',
     assert.equal(studio.detail(run.id).tasks[0].result,undefined);
   }finally{studio.close();}
 });
+
+test('MCP file reads require independent approval and cannot hand off tool data',async()=>{
+ const calls=[];
+ const studio=createOrchestration(':memory:',{models,runners:{mcp:async({task})=>{calls.push(task.key);return {text:'Reviewed'};}}});
+ try{
+  const actor=create(studio,'MCP reviewer',{tools:['model','mcp'],permissions:['sendContext','receiveContext']});
+  const read=key=>task(actor,key,{tool:'mcp',input:{server:'filesystem',path:'src/index.js',project:'11111111-1111-1111-1111-111111111111'}});
+  const run=launch(studio,[read('one'),read('two')]);
+  const waiting=await waitFor(studio,run.id,r=>r.tasks.every(t=>t.status==='WAITING_APPROVAL'));
+  assert.deepEqual(calls,[]);
+  for(const entry of waiting.tasks)studio.decide(run.id,entry.id,{decision:entry.key==='one'?'approve':'reject'});
+  await waitFor(studio,run.id,complete);
+  assert.deepEqual(calls,['one']);
+  assert.throws(()=>launch(studio,[read('source'),task(actor,'model',{dependsOn:['source'],handoff:true})]),/Review MCP/);
+ }finally{studio.close();}
+});

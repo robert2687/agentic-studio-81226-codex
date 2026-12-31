@@ -1,6 +1,7 @@
 import { HttpProblem } from '../platform/http.mjs';
 
 export const toolCatalog={
+  mcp:{name:'MCP tool',description:'Use an assigned, project-scoped Docker tool.'},
   model:{name:'Model response',description:'Ask the assigned model to produce the requested output.'},
   project:{name:'Inspect working project',description:'Read the project name, branch, and working-tree status.'},
   file:{name:'Read a source file',description:'Read one explicitly selected source file through Application Editor.'},
