@@ -14,7 +14,7 @@ const roles={planning:['memory','time'],coding:['filesystem','time'],design:['fi
 export function validate(data){
   if(typeof data?.enabled!=='boolean'||!Number.isInteger(data.limit)||data.limit<1||data.limit>3||
     !Number.isInteger(data.timeout)||data.timeout<5||data.timeout>120||!Array.isArray(data.servers)||
-    data.servers.some(s=>!Object.hasOwn(catalog,s)||!catalog[s].length))throw Error('Invalid MCP limits or servers.');
+    data.servers.some(s=>typeof s!=='string'||!Object.hasOwn(catalog,s)||!catalog[s].length))throw Error('Invalid MCP limits or servers.');
   const agents={};
   for(const [id,list] of Object.entries(data.agents??{})){
     if(!/^[a-f0-9-]{36}$/.test(id)||!Array.isArray(list)||list.some(s=>!data.servers.includes(s)))throw Error('Invalid MCP assignment.');
@@ -39,6 +39,8 @@ export function isolated(server,dir){
   ]}));
 }
 
+function containsCredential(text){return /bearer\s|gh[pousr]_|github_pat_|AIza|nvapi-|sk-|PRIVATE KEY/i.test(text);}
+
 export function createMcp(settings,source,agents){
   const gateway=new Session();
   const config=()=>settings.workspaceGet('mcp')??defaults;
@@ -54,22 +56,24 @@ export function createMcp(settings,source,agents){
     const c=config(),{server,project,path}=task.input;
     const permission=probe?'ALLOW':decision(c,agents().find(a=>a.id===task.agent.id),server);
     const start=Date.now(),event={agent:task.agent.id,project,workflow:task.run,execution:task.id,tool:server+'.'+catalog[server]?.[0],permission,status:'DENIED'};
-    let client,dir;
+    let client,dir,acquired=false;
     try{
       if(!c.enabled||!c.servers.includes(server)||permission==='DENY'||(permission==='REQUIRE_APPROVAL'&&task.approval?.decision!=='approve')||
         (!probe&&!source().projectCatalog().some(p=>p.id===project&&!p.trashedAt)))throw Error();
       if(active>=c.limit){event.status='BUSY';throw Error();}
-      active++;event.status='FAILED';
+      clearTimeout(timer);acquired=true;active++;event.status='FAILED';
       const timeout=c.timeout*1000;
       const stop=AbortSignal.any([signal,AbortSignal.timeout(timeout)]);
       let args={};
       if(server==='time'){
-        clearTimeout(timer);client=gateway;args={timezone:'UTC'};
+        client=active===1?gateway:new Session();
+        if(client!==gateway)sessions.add(client);
+        args={timezone:'UTC'};
       }else{
         dir=await mkdtemp(join(tmpdir(),'studio-mcp-'));
         if(server==='filesystem'){
           const value=sharedText(await source().editor.read(project,path));
-          if(/password|credential|secret|api[_-]?key|token|private key/i.test(value))throw Error();
+          if(containsCredential(value)||/password|credential|secret|api[_-]?key|token|private key/i.test(value))throw Error();
           await writeFile(join(dir,'source.txt'),value,{mode:0o444});
           args={path:'/workspace/source.txt'};
         }
@@ -82,7 +86,7 @@ export function createMcp(settings,source,agents){
       discovered=[...new Set([...discovered,server+'.'+name])];
       const result=await client.invoke(name,args,stop,timeout);
       const text=sharedText(result);
-      if(/bearer\s|gh[pousr]_|github_pat_|AIza|nvapi-|sk-|PRIVATE KEY/i.test(text))throw Error();
+      if(containsCredential(text))throw Error();
       event.status='COMPLETED';last='Connected';
       return {text:'Untrusted MCP data · '+text,project};
     }catch{
@@ -91,8 +95,8 @@ export function createMcp(settings,source,agents){
       throw Error('MCP '+event.status+'. Check assignments, tool availability and Docker.');
     }finally{
       if(client&&client!==gateway){sessions.delete(client);await client.close();}
-      if(dir)await rm(dir,{recursive:true,force:true});
-      if(!['DENIED','BUSY'].includes(event.status))active--;
+      if(dir)await rm(dir,{recursive:true,force:true}).catch(()=>{event.cleanupFailed=true;});
+      if(acquired)active--;
       if(!active){clearTimeout(timer);timer=setTimeout(()=>{last='Idle';void close();},60000).unref();}
       record({...event,duration:Date.now()-start,at:new Date().toISOString()});
     }

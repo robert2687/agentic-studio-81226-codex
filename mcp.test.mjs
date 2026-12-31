@@ -46,3 +46,10 @@ test('SDK discovery, validation, reuse and shutdown with in-memory transport',as
   assert.equal(starts,1);
  }finally{await session.close();await server.close();}
 });
+test('cancelled denials do not release an execution slot',async()=>{
+ const router=createMcp({workspaceGet:()=>config,workspacePut(){},audit(){}},()=>({}),()=>[agent]);
+ await assert.rejects(router.run({task:{input:{project:id,server:'filesystem'},agent},signal:AbortSignal.abort()}),/CANCELLED/);
+ assert.equal((await router.manage('GET')).active,0);
+ assert.throws(()=>validate({...config,servers:[['time']]}));
+ await router.close();
+});

@@ -529,6 +529,8 @@ export function mountSettings(root,onChanged,workspace,integration={}){
       try{
         const {config,catalog,roles,last,active,agents,history,discovered}=await request('/mcp',method,value);
         const enabled=check(config.enabled),timeout=input(config.timeout,'number'),limit=input(config.limit,'number');
+        Object.assign(timeout,{min:5,max:120,step:1,required:true});
+        Object.assign(limit,{min:1,max:3,step:1,required:true});
         const servers=[],grants=[],serverFields=[],agentFields=[];
         for(const [id,names] of Object.entries(catalog)){
           const control=check(config.servers.includes(id));
@@ -543,20 +545,34 @@ export function mountSettings(root,onChanged,workspace,integration={}){
             agentFields.push(label(agent.name+' · '+server,control,server==='time'?'Allow':'Require approval'));
           }
         }
+        const refresh=button('Refresh',()=>submit('GET'));
+        async function submit(method,data){
+          const disabled=test.disabled;
+          save.disabled=test.disabled=refresh.disabled=true;
+          body.setAttribute('aria-busy','true');
+          try{await load(method,data);}finally{
+            body.removeAttribute('aria-busy');
+            save.disabled=refresh.disabled=false;
+            test.disabled=disabled;
+          }
+        }
         const save=button('Save MCP settings',()=>{
+          if(!timeout.reportValidity()||!limit.reportValidity())return;
           const selected=servers.filter(([,c])=>c.checked&&!c.disabled).map(([id])=>id);
           const permissions={};
           for(const [id,server,c] of grants)if(c.checked&&selected.includes(server))(permissions[id]??=[]).push(server);
-          return load('PUT',{enabled:enabled.checked,timeout:Number(timeout.value),limit:Number(limit.value),servers:selected,agents:permissions});
+          return submit('PUT',{enabled:enabled.checked,timeout:Number(timeout.value),limit:Number(limit.value),servers:selected,agents:permissions});
         },'primary');
-        const test=button('Test Gateway',()=>load('POST',{}));test.disabled=!config.enabled||!config.servers.includes('time');
+        const test=button('Test Gateway',()=>submit('POST',{}));test.disabled=!config.enabled||!config.servers.includes('time');
         body.replaceChildren(card('Docker MCP Gateway',last+' · '+active+' running · Discovered tools '+(discovered.join(', ')||'none'),
-          fieldGrid(label('Enable MCP',enabled),label('Timeout (5–120 seconds)',timeout),label('Concurrent calls (1–3)',limit)),row(save,test,button('Refresh',()=>load()))),
+          fieldGrid(label('Enable MCP',enabled),label('Timeout (5–120 seconds)',timeout),label('Concurrent calls (1–3)',limit)),row(save,test,refresh)),
           card('Servers','Time uses the Gateway. File reads share one reviewed file. Memory starts empty for each call.',fieldGrid(...serverFields)),
           card('Agent access','Also enable MCP tool in the agent editor. Review pending approvals in Orchestration.',fieldGrid(...agentFields)),
           card('Execution history','Last 50 requests',...history.map(e=>node('p',e.at+' · '+(agents.find(a=>a.id===e.agent)?.name??e.agent)+' · '+e.tool+' · '+e.permission+' · '+e.status+' · '+e.duration+' ms'))));
         if(method!=='GET')notify(method==='PUT'?'MCP settings saved.':'Gateway test completed.');
-      }catch{body.replaceChildren(card('MCP unavailable','Check Docker, server permissions and limits.',button('Retry',()=>load())));}
+      }catch(error){
+        if(method!=='GET')return notify(error.message||'MCP request failed. Check permissions and Docker.',true);
+        body.replaceChildren(card('MCP unavailable','Check Docker, server permissions and limits.',button('Retry',()=>load())));}
     }
     void load();
     return [body];
